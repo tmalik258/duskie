@@ -815,7 +815,7 @@ export function Island() {
               theme={redesign ? "atelier" : settings.theme}
               alive={settings.alive && visible && !look.simple}
               simple={look.simple}
-              active={shown && (redesign || !bare)}
+              active={shown}
               bust={redesign ? false : undefined}
             />
           </span>

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tmalik258/sidekick/releases/latest"><b>Download</b></a> ·
+  <a href="https://github.com/tmalik258/duskie/releases/latest"><b>Download</b></a> ·
   <a href="docs/setup.md">Setup</a> ·
   <a href="docs/privacy.md">Privacy</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tmalik258/sidekick/actions/workflows/ci.yml"><img src="https://github.com/tmalik258/sidekick/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/tmalik258/duskie/actions/workflows/ci.yml"><img src="https://github.com/tmalik258/duskie/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4" alt="Windows 10 and 11">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
 </p>
@@ -31,18 +31,18 @@ Duskie lives in a small island at the top of your screen, with a friendly orb fo
 - **Works without AI.** Rules handle the everyday moments. Add Claude Code, the Anthropic API, Codex or a local model through Ollama for answers, drafts and multi-step tasks.
 - **Yours to shape.** Switch skills on, off or to automatic, record your own shortcuts, and write your own skills in YAML.
 
-## What's new in v0.2.2
+## What's new in v0.3.0
 
-Released October 14, 2026. See the [full changelog](CHANGELOG.md#022---2026-10-14) for everything since v0.2.1.
+- **Ask is the main workspace.** Open it with Ctrl+Space for chat, quick commands, app and file search, and clipboard history. Open History or Settings from the same island.
+- **A larger mascot that animates at idle.** The face uses less rendering work and shows a still silhouette if graphics rendering is interrupted. The live face returns when rendering recovers.
+- **Lighter defaults.** Use push-to-talk from Ask. Wake-word listening, background AI ranking, and external coding alerts can be enabled separately.
+- **Fewer background jobs.** This release removes the managed Agents board, Repos tab, and automatic repository monitoring. Existing session files and worktrees are kept.
 
-- **Atelier:** new default theme and island colour; other looks stay in Appearance.
-- **Focus mode:** timed Do Not Disturb from the island, shortcut or voice; suggestions wait until you are done.
-- **Voice settings:** wake word, speak answers, interrupt, conversation, word fixes, voice and speed in Settings > AI.
-- **Ask polish:** multi-select choices with Confirm, clearer Codex plans, and shortcuts you can turn Off without losing the combo.
+See the [full changelog](CHANGELOG.md#030---2026-12-02).
 
 ## Install
 
-1. Download the latest installer from [Releases](https://github.com/tmalik258/sidekick/releases/latest):
+1. Download the latest installer from [Releases](https://github.com/tmalik258/duskie/releases/latest):
    - `Duskie_x.y.z_x64-setup.exe` for most people.
    - `Duskie_x.y.z_x64_en-US.msi` for managed or scripted installs.
 2. Run it. Duskie starts in the island at the top of the screen and walks you through setup.
@@ -78,7 +78,7 @@ Updates come to the island on their own (Settings > Home > Tell me about new ver
 - **Step away** for 5 minutes and suggestions wait for you instead of expiring unseen.
 - **Browser**: press Install next to your browser in Settings > Connections; Duskie opens the extensions page with the folder path copied, and the extension pairs on its own. Too many tabs offer cleanup, Upwork jobs offer a proposal draft.
 - **Screenshots** (Win+PrtScn): Copy, Copy text (with Tesseract), Show in folder.
-- **Search my stuff**: type in Ask mode and pick Search. Pick folders under Settings > Privacy and data. With Ollama running, `ollama pull nomic-embed-text` adds search by meaning (embeddings stay on this PC).
+- **Search my stuff**: type in Ask mode and pick Search. Choose folders under Settings > Privacy and data. For semantic search, enable **Search by meaning** there and install the `nomic-embed-text` model in Ollama.
 - **Claude Code can use Duskie** through MCP: press Add for me in Settings > Connections.
 - **What's on my screen?**: pick it in Ask mode, or turn on the Screenshot chip to send one with your next question. Duskie only captures when you ask.
 - **Voice**: use the mic button in Ask or the Talk shortcut for push-to-talk. Turn on the wake word or spoken replies in Settings > AI > Voice. Speech models are prepared when you use voice.
@@ -91,14 +91,14 @@ Updates come to the island on their own (Settings > Home > Tell me about new ver
 
 ## Setup
 
-Duskie works on its own after install. The first-run welcome looks around (code folders, documents, Ollama models, Claude Code) and **Set it all up** applies what you tick. **Settings > Home > Setup** shows what is left, with the exact command for anything missing. The full checklist is in [docs/setup.md](docs/setup.md). The short version for AI:
+Duskie works on its own after install. The first-run welcome looks around (documents, Ollama models, Claude Code) and **Set it all up** applies what you tick. **Settings > Home > Setup** shows what is left, with the exact command for anything missing. The full checklist is in [docs/setup.md](docs/setup.md). The short version for AI:
 
 ```powershell
 # Claude Code: answers come from your own Claude subscription
 irm https://claude.ai/install.ps1 | iex
 claude   # sign in once
 
-# Local model through Ollama (stays on this PC; also ranks suggestions)
+# Local model through Ollama (stays on this PC)
 winget install Ollama.Ollama
 ollama pull qwen3:4b   # Duskie picks qwen3:8b (8 GB+), 4b (6 GB+), or qwen2.5:3b-instruct-q4_K_M (4 GB)
 
@@ -106,7 +106,7 @@ ollama pull qwen3:4b   # Duskie picks qwen3:8b (8 GB+), 4b (6 GB+), or qwen2.5:3
 setx ANTHROPIC_API_KEY "your-key"
 ```
 
-SemIf (optional) can rank suggestions from WSL. Install it there, then set its command in Settings > AI, for example `wsl.exe -d Ubuntu-22.04 -- /home/you/semif/.venv/bin/semif-score`.
+SemIf (optional) can rank suggestions from WSL. Install it there, then enable background ranking in Settings > AI > Ranking and set its command, for example `wsl.exe -d Ubuntu-22.04 -- /home/you/semif/.venv/bin/semif-score`.
 
 ## Privacy
 
@@ -143,7 +143,7 @@ You can run both at once. `pnpm dev:fresh` only deletes the **dev** folders and 
 Preview only the UI in a browser, with a mock core instead of Rust:
 
 ```powershell
-pnpm web          # then open http://localhost:3002/island/ or /settings/
+pnpm web          # then open http://localhost:3002/island/ and use the island's Settings button
 ```
 
 In the browser preview, `window.sidekickMock.go("success")` switches mascot states from the console.
