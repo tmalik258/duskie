@@ -1,9 +1,9 @@
 import { create } from "zustand";
 import type { Expression } from "@/components/creature/expressions";
 import { acceptActivities, beginActivity, finishActivity, ownsWorking, useActivities } from "./activities";
-import { setTab, startHere } from "./agents";
+import { setTab } from "./ask-tab";
 import { api, EVENTS, listen } from "./bridge";
-import { putCached, revalidate, SETUP_STATUS_CACHE_KEY } from "./cache";
+import { putCached, SETUP_STATUS_CACHE_KEY } from "./cache";
 import { firstToday, isThanks, type Mood, moodForSkill, SUGGESTION_MOOD_MS } from "./mood";
 import { type NetNotice, watchNet } from "./net";
 import { cueVolume, playCue, playMood, playSound, preloadSounds } from "./sound";
@@ -18,7 +18,6 @@ import {
   type ExtensionGuide,
   type HitRect,
   type MascotState,
-  type MergeState,
   type Proposal,
   type Settings,
   type Suggestion,
@@ -59,8 +58,6 @@ interface DuskieState {
   ready: boolean;
   /** Outcome of the last action, shown while the mascot reports it. */
   lastResult: ActionResult | null;
-  /** A branch update stopped on conflicts, solved file by file in the island. */
-  merge: { path: string; state: MergeState } | null;
   /** The option being carried out, shown while the island works on it. */
   running: string | null;
   /** Ask mode: the island is a panel for commands and chat. */
@@ -194,7 +191,6 @@ export const useDuskie = create<DuskieState>(() => ({
   fullscreen: false,
   ready: false,
   lastResult: null,
-  merge: null,
   running: null,
   ask: null,
   turns: [],
@@ -613,18 +609,6 @@ export function setMood(id: Expression, ms: number, sound?: SynthSound) {
   if (sound) playMood(sound, uiVolume(), useDuskie.getState().settings.soundKit);
 }
 
-/** Marks a result whose branch update stopped on conflicts. */
-const MERGE_AT = "git-merge:";
-
-/** Loads the conflicts of an update into the island. */
-export async function openMerge(path: string) {
-  try {
-    useDuskie.setState({ merge: { path, state: await api.mergeState(path) } });
-  } catch (e) {
-    useDuskie.setState({ lastResult: { ok: false, message: String(e), path: null, auto: false, undoId: null } });
-  }
-}
-
 /** Two failures this close together make the mascot sad, not just "oops". */
 const SAD_WITHIN_MS = 10 * 60_000;
 let failures = 0;
@@ -987,21 +971,8 @@ export const setOverlayHit = (overlayHit: HitRect | null) => {
   useDuskie.setState({ overlayHit });
 };
 
-let confirmedCodeFolders: string[] | null = null;
-let confirmedSavedProjects: string[] | null = null;
 function confirmSettings(settings: Settings) {
-  const changed =
-    confirmedCodeFolders !== null && JSON.stringify(confirmedCodeFolders) !== JSON.stringify(settings.codeFolders);
-  const savedChanged =
-    confirmedSavedProjects !== null &&
-    JSON.stringify(confirmedSavedProjects) !== JSON.stringify(settings.savedProjects);
-  confirmedCodeFolders = [...settings.codeFolders];
-  confirmedSavedProjects = [...settings.savedProjects];
   useDuskie.setState({ settings });
-  if (changed || savedChanged) {
-    revalidate("projects", api.projectsList);
-    revalidate("repos", () => api.reposOverview(false));
-  }
 }
 
 export function updateSettings(patch: Partial<Settings>): Promise<Settings> {
@@ -1092,10 +1063,8 @@ export function connect({ sounds }: { sounds: boolean }): () => void {
         if (mood) setMood(mood, SUGGESTION_MOOD_MS);
       }),
       listen(EVENTS.actionResult, (result) => {
-        const merging = result.path?.startsWith(MERGE_AT) ? result.path.slice(MERGE_AT.length) : null;
-        const lastResult = merging ? { ...result, path: null } : result;
+        const lastResult = result.path?.startsWith("git-merge:") ? { ...result, path: null } : result;
         useDuskie.setState({ lastResult, running: null });
-        if (merging) void openMerge(merging);
         // Done with nothing to undo or open: a compact pill, not a card.
         if (lastResult.ok && !lastResult.undoId && !lastResult.path && !useDuskie.getState().ask) {
           showDone(lastResult.message);
@@ -1155,7 +1124,7 @@ export function connect({ sounds }: { sounds: boolean }): () => void {
           ask: {
             view: open.view ?? "ask",
             context: open.context,
-            prompt: open.ask || open.project ? "" : (open.prompt ?? ""),
+            prompt: open.ask ? "" : (open.prompt ?? ""),
             seq,
             panelGen,
             attachWindow: false,
@@ -1165,8 +1134,7 @@ export function connect({ sounds }: { sounds: boolean }): () => void {
             settingsTab,
           },
         });
-        if (open.project) startHere(open.project, open.prompt);
-        else if (open.tab === "agents" || open.tab === "ask") setTab(open.tab);
+        if (open.tab === "ask" || open.tab === "agents") setTab("ask");
         if (open.ask && open.prompt) sendChat(open.prompt, { clipboard: clip });
       }),
       listen(EVENTS.askClose, (payload) => {

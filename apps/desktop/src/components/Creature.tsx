@@ -7,7 +7,7 @@ import { useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { subscribeCursor } from "@/lib/cursor";
 import type { MascotState, Theme } from "@/lib/types";
-import { createCreature, creatureSupported } from "./creature/creature";
+import { createCreature, creatureSupported, subscribeCreatureLoss } from "./creature/creature";
 import { type Expression, FOR_STATE } from "./creature/expressions";
 
 interface Live {
@@ -58,7 +58,11 @@ export function Creature(props: {
   // Decided after mount, so the server's markup and the first client
   // render match; null means not decided yet.
   const [supported, setSupported] = useState<boolean | null>(null);
-  useEffect(() => setSupported(creatureSupported()), []);
+  const [rendererLost, setRendererLost] = useState(false);
+  useEffect(() => {
+    setSupported(creatureSupported());
+    return subscribeCreatureLoss(setRendererLost);
+  }, []);
   const reduced = (useReducedMotion() ?? false) || simple;
   const expression = face ?? FOR_STATE[state];
   const root = useRef<HTMLDivElement>(null);
@@ -142,11 +146,24 @@ export function Creature(props: {
   }
   return (
     <div
-      ref={root}
-      className="creature"
+      className="creature relative"
       style={{ width: size, height: size }}
       role="img"
       aria-label={`Duskie is ${state}`}
-    />
+    >
+      <div
+        ref={root}
+        className="creature-stage size-full"
+        style={rendererLost ? { visibility: "hidden" } : undefined}
+        aria-hidden="true"
+      />
+      {rendererLost && (
+        <div
+          className="creature-still creature-still-overlay"
+          style={{ position: "absolute", inset: 0 }}
+          aria-hidden="true"
+        />
+      )}
+    </div>
   );
 }

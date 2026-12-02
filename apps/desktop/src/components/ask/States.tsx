@@ -3,14 +3,19 @@
 // Ask's states besides a normal answer: a failure that says what happened
 // and offers the fix, and the first run before any model is set up.
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { handOff } from "@/lib/agents";
 import { api } from "@/lib/bridge";
 import { useCached } from "@/lib/cache";
 import { askWhenOnline, retryLast, setAsk, setAskModel, useDuskie } from "@/lib/store";
 import type { SetupItem, SetupStatus, Turn } from "@/lib/types";
-import { AGENT_IMAGES } from "../agents/AgentsTab";
-import { useAgentName } from "./Chat";
+
+const PROVIDER_IMAGES: Record<string, string> = {
+  claude_code: "/agents/claude-code.png",
+  codex: "/agents/codex.svg",
+  cursor: "/agents/cursor.png",
+  local: "/agents/ollama.png",
+};
 
 interface Failure {
   title: string;
@@ -120,9 +125,8 @@ export function explain(error: string, provider: string | null | undefined): Fai
 
 /** A failed answer: what happened, the fix (Enter), the agent (Ctrl Enter)
  * and Retry (Alt T). */
-export function FailureCard({ turn, turns }: { turn: Turn; turns: Turn[] }) {
+export function FailureCard({ turn }: { turn: Turn }) {
   const f = explain(turn.error ?? "", turn.provider);
-  const agent = useAgentName();
   const [busy, setBusy] = useState<string | null>(null);
   const fix = f.fix;
   const runFix = useRef<() => void>(() => undefined);
@@ -148,10 +152,6 @@ export function FailureCard({ turn, turns }: { turn: Turn; turns: Turn[] }) {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
-  const toAgent = () => {
-    const messages = turns.filter((t) => !t.error && t.content.trim()).map(({ role, content }) => ({ role, content }));
-    void handOff(messages, f.title);
-  };
   return (
     <div className="ak-body">
       <div className="ak-err ak-in" role="alert">
@@ -162,11 +162,6 @@ export function FailureCard({ turn, turns }: { turn: Turn; turns: Turn[] }) {
         {fix && (
           <button type="button" disabled={!!busy} onClick={() => runFix.current()} className="ak-chip primary chip">
             {fix.label} <kbd>Enter</kbd>
-          </button>
-        )}
-        {agent && turn.provider !== "claude_code" && turn.provider !== "codex" && (
-          <button type="button" onClick={toAgent} className="ak-chip chip">
-            Ask {agent} instead <kbd>Ctrl Enter</kbd>
           </button>
         )}
         <button type="button" onClick={() => retryLast()} className="ak-chip chip">
@@ -266,9 +261,9 @@ export function FirstRun() {
       <div className="grid gap-1.5">
         {options.map((o) => (
           <div key={o.id} className={`ak-opt ${o.recommended && !pcReady ? "rec" : ""}`}>
-            {AGENT_IMAGES[o.id] ? (
+            {PROVIDER_IMAGES[o.id] ? (
               <span className="oi oi-pic" aria-hidden="true">
-                <img src={AGENT_IMAGES[o.id]} alt="" draggable={false} />
+                <Image src={PROVIDER_IMAGES[o.id]} alt="" width={18} height={18} draggable={false} />
               </span>
             ) : (
               <span className="oi">{o.title.slice(0, 1)}</span>

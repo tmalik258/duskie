@@ -22,7 +22,6 @@ mod chat;
 mod cloud;
 mod data;
 mod diag;
-mod gitdock;
 mod mcp;
 mod notify;
 mod servers;
@@ -33,7 +32,6 @@ pub use chat::*;
 pub use cloud::*;
 pub use data::*;
 pub use diag::*;
-pub use gitdock::*;
 pub use mcp::*;
 pub use notify::*;
 pub use servers::*;
@@ -337,14 +335,9 @@ pub fn set_pause(app: &AppHandle, pause: Pause) -> CmdResult<Settings> {
 /// persist, update the sensor gate, and notify every window.
 pub fn apply_settings(app: &AppHandle, next: Settings) -> CmdResult<Settings> {
     let state = app.state::<AppState>();
-    let mut next = next.sanitized();
+    let next = next.sanitized();
     let now = Utc::now();
     let previous = lock(&state.settings).clone();
-    next.saved_projects.retain(|saved| {
-        next.code_folders
-            .iter()
-            .any(|p| crate::projects::same_path(p, saved))
-    });
     if next.ai != previous.ai {
         // Warm sessions were started with the old models and paths.
         crate::ai::close_sessions();
@@ -406,6 +399,9 @@ pub fn apply_settings(app: &AppHandle, next: Settings) -> CmdResult<Settings> {
         _ => {}
     }
 
+    if next.semantic_search.enabled != previous.semantic_search.enabled && next.onboarded {
+        crate::search::start_embedder(app);
+    }
     if previous.calendar != next.calendar {
         sync_calendar(&state.calendar, &next);
     }
@@ -417,10 +413,6 @@ pub fn apply_settings(app: &AppHandle, next: Settings) -> CmdResult<Settings> {
         crate::voice::refresh(app);
     }
 
-    if next.code_folders != previous.code_folders || next.composio != previous.composio {
-        crate::projects::invalidate();
-        crate::github::invalidate();
-    }
     if let Err(err) = app.emit(SETTINGS_CHANGED, &next) {
         log::warn!("could not emit settings change: {err}");
     }

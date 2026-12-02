@@ -5,7 +5,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, EVENTS, listen } from "@/lib/bridge";
-import { useCached } from "@/lib/cache";
 import { useDnd } from "@/lib/hooks";
 import { checkKit, cueVolume, playCue, SYNTH_KIT } from "@/lib/sound";
 import { installUpdate, updateSettings, useDuskie } from "@/lib/store";
@@ -15,8 +14,6 @@ import {
   type AppTime,
   CUES,
   canUndo,
-  type Folder,
-  type Found,
   formatDuration,
   type InboxStatus,
   MASCOT_STATES,
@@ -30,7 +27,7 @@ import { Tip } from "../Tip";
 import { UpdateProgress } from "../UpdateProgress";
 import { LearnedList, NotificationProfile } from "./LearnedList";
 import { MailCard } from "./MailCard";
-import { Button, ChipList, Field, FolderPicker, Section, Select, Slider, Toggle } from "./ui";
+import { Button, ChipList, Field, Section, Select, Slider, Toggle } from "./ui";
 
 const DAY_SUMMARY_SKILL = "system.day-summary";
 
@@ -62,7 +59,7 @@ export function HomeTab({ onError, onOpenTab }: { onError: (e: string) => void; 
       </Section>
       <Section
         title="Notifications"
-        hint="Windows stays quiet. Only what matters comes up on the island."
+        hint="Let Duskie sort Windows notifications when you turn this on."
         keywords="notifications inbox do not disturb silence important digest vip whatsapp slack"
       >
         <NotificationInbox onError={onError} />
@@ -72,12 +69,10 @@ export function HomeTab({ onError, onOpenTab }: { onError: (e: string) => void; 
       </Section>
       <Section
         collapsible
-        summary="Folders where your projects live"
-        title="Your code"
-        keywords="code folders repos git projects end of day wsl"
+        summary="End-of-day summary"
+        title="Workday"
+        keywords="workday standup end of day time summary"
       >
-        <CodeFolders chosen={settings.codeFolders} onChange={(codeFolders) => save({ codeFolders })} />
-        <CloneRules rules={settings.cloneRules ?? {}} onChange={(cloneRules) => save({ cloneRules })} />
         <DaySummaryToggle onError={onError} />
         <Field label="My day ends at">
           <Select
@@ -247,97 +242,6 @@ function LeftElsewhere({ onOpenTab }: { onOpenTab: (tab: string) => void }) {
         </Tip>
       ))}
     </div>
-  );
-}
-
-function CodeFolders({ chosen, onChange }: { chosen: string[]; onChange: (next: string[]) => void }) {
-  const { data } = useCached<Found>("setup-detect", api.setupDetect);
-  const found: Folder[] = data?.codeFolders ?? [];
-  return (
-    <>
-      {chosen.length === 0 && found.length > 0 && (
-        <p className="text-[12px] text-(--muted)">None picked, so Duskie looks in all the ones it found.</p>
-      )}
-      <FolderPicker
-        found={found}
-        chosen={chosen}
-        onChange={onChange}
-        empty={data ? "No git repos found in the usual places. Add the folder that holds your projects." : ""}
-      />
-    </>
-  );
-}
-
-/** Same chrome as TextField — live value so Add does not race blur. */
-const CLONE_INPUT =
-  "min-w-0 rounded-md border border-(--border) bg-transparent px-2 py-1 text-[13px] outline-none placeholder:text-(--muted) focus:border-(--accent)";
-
-/** Where clones go by owner: learned from your clones, editable here. */
-function CloneRules({
-  rules,
-  onChange,
-}: {
-  rules: Record<string, string>;
-  onChange: (r: Record<string, string>) => void;
-}) {
-  const [owner, setOwner] = useState("");
-  const [folder, setFolder] = useState("");
-  const entries = Object.entries(rules);
-  const add = () => {
-    if (!owner.trim() || !folder.trim()) return;
-    onChange({ ...rules, [owner.trim()]: folder.trim() });
-    setOwner("");
-    setFolder("");
-  };
-  return (
-    <Field
-      label="Where clones go"
-      hint="Copy a repo link and Duskie offers to clone it here. Learned from where you clone."
-      stack
-    >
-      <div className="flex flex-col gap-1.5">
-        {entries.map(([o, f]) => (
-          <div key={o} className="flex items-center gap-2 text-[13px]">
-            <span className="mono min-w-0 flex-1 truncate">
-              {o} goes to {f}
-            </span>
-            <button
-              type="button"
-              className="chip"
-              onClick={() => {
-                const next = { ...rules };
-                delete next[o];
-                onChange(next);
-              }}
-            >
-              Remove
-            </button>
-          </div>
-        ))}
-        <div className="flex min-w-0 items-center gap-2">
-          <input
-            className={`${CLONE_INPUT} flex-1`}
-            value={owner}
-            onChange={(e) => setOwner(e.target.value)}
-            placeholder="Owner, e.g. acme"
-            aria-label="Owner"
-            spellCheck={false}
-          />
-          <input
-            className={`${CLONE_INPUT} flex-[2]`}
-            value={folder}
-            onChange={(e) => setFolder(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && add()}
-            placeholder="Folder, e.g. D:\\Acme"
-            aria-label="Folder"
-            spellCheck={false}
-          />
-          <button type="button" className="chip shrink-0" onClick={add}>
-            Add
-          </button>
-        </div>
-      </div>
-    </Field>
   );
 }
 

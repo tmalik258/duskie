@@ -104,7 +104,8 @@ pub fn synthesize(tts: &OfflineTts, text: &str, sid: i32, speed: f32) -> Option<
         )])),
         ..Default::default()
     };
-    let audio = tts.generate_with_config(text, &config, None::<fn(&[f32], f32) -> bool>)?;
+    let text = text.replace('\0', "");
+    let audio = tts.generate_with_config(&text, &config, None::<fn(&[f32], f32) -> bool>)?;
     let rate = u32::try_from(audio.sample_rate()).ok()?;
     let samples = audio.samples().to_vec();
     (!samples.is_empty()).then_some((samples, rate))

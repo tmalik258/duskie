@@ -65,7 +65,7 @@ export function IslandWelcome() {
     else void api.voiceWelcomeStep(n);
   };
   const finish = () => {
-    void api.voiceStop().then(() => void api.voiceSay("That's everything. You're all set."));
+    void api.voiceStop();
     // Onboarded must stick before close; otherwise Rust keeps welcome locked.
     void updateSettings({ onboarded: true, welcomeStep: step }).then(() => {
       void api.askClose();

@@ -147,12 +147,18 @@ pub fn watch<R: Runtime>(app: &AppHandle<R>) {
             }
             // The command running when it went quiet is the likely cause.
             let mut cause = None;
+            let mut reported = false;
             loop {
                 match rx.recv_timeout(SLOW) {
                     Ok(()) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         if cause.is_none() {
                             cause = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        }
+                        if !reported && sent.elapsed() >= Duration::from_secs(2) {
+                            let activity = cause.as_deref().unwrap_or("unknown");
+                            log::warn!("UI thread has not responded for 2 seconds ({activity})");
+                            reported = true;
                         }
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,

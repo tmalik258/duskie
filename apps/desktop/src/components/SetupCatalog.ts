@@ -102,13 +102,6 @@ export const SETUP_CATALOG: Array<{
     recommended: true,
   },
   {
-    id: "code_folders",
-    group: "connect",
-    title: "Code folders",
-    why: "Project status, the project launcher and the end-of-day check.",
-    recommended: true,
-  },
-  {
     id: "composio",
     group: "connect",
     title: "Composio",

@@ -1,10 +1,5 @@
-//! Voice in the app: "Hey Duskie" opens Ask mode and shows what you say
-//! as you say it; when you stop, the question goes to the AI and the answer
-//! is read aloud with Supertonic. Speech models are prefetched at build/dev into
-//! resources, copied into app data on launch, and only downloaded from GitHub
-//! when still missing (the voice first). The assistant stays on "Preparing voice"
-//! until the voice can speak; then welcome opens and greets. The microphone stops
-//! whenever voice is off or Duskie is paused.
+//! On-demand speech recognition and optional wake-word listening and replies.
+//! Voice models are prepared when requested, independently of onboarding.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -37,7 +32,7 @@ pub const WELCOME_LINES: [&str; 5] = [
     "First, how I think. If you want everything to stay on this PC, you can run a local model — only if your machine is up for it. Or use Claude Code or Codex with the plan you already have. You can use any of them, or all three, and set the order I try.",
     "Now, your world. Connect your calendar, your mail and the tools you use, and I'll start noticing what matters.",
     "A few small helpers make me sharper. Install the ones you want, and I'll wait while they finish.",
-    "Welcome aboard. Say Hey Duskie whenever you need me. Do Not Disturb is on so Windows stays quiet and alerts show once up here. Launch on login is already on, so I'm here when you sit down.",
+    "Welcome aboard. Open Ask whenever you need me. Use the mic button to speak, or turn on the wake word below.",
 ];
 
 /// When each sentence of the welcome line sounds, in Unix milliseconds, so
@@ -88,6 +83,7 @@ struct Key {
     /// The microphone opens only once onboarding is done; until then
     /// Duskie speaks the welcome but never listens.
     listen: bool,
+    speak: bool,
 }
 
 struct Runtime {
@@ -103,6 +99,7 @@ pub struct Voice {
     greeter: Mutex<Option<Speaker>>,
     /// A rebuild is running (loading models takes a moment).
     starting: AtomicBool,
+    echo_started: AtomicBool,
     downloading: AtomicBool,
     cancel_download: AtomicBool,
     /// Ask mode was opened by the wake word, so it closes again if nothing
@@ -140,6 +137,7 @@ impl Voice {
             runtime: Mutex::default(),
             greeter: Mutex::default(),
             starting: AtomicBool::new(false),
+            echo_started: AtomicBool::new(false),
             downloading: AtomicBool::new(false),
             cancel_download: AtomicBool::new(false),
             opened_by_voice: AtomicBool::new(false),
@@ -258,18 +256,16 @@ pub fn refresh(app: &AppHandle) {
     };
     duskie_voice::text::set_name(&name);
     let v = voice(app);
-    // The speaker also runs for typed answers when "Speak answers" is on,
-    // even with the wake word and microphone off.
-    let listen = settings.enabled && models::all_installed(&v.models);
-    let speak = settings.speak_answers && models::VOICE.installed(&v.models);
-    let wanted = !paused && (listen || speak);
-    if !wanted {
-        // Taken out first: dropping it joins the listener thread, which may
-        // be waiting for this lock.
+    let listen =
+        onboarded && settings.enabled && (settings.wake_word || v.pushed.load(Ordering::SeqCst));
+    let speak = settings.speak_answers || settings.speak_suggestions;
+    if paused {
+        v.pushed.store(false, Ordering::SeqCst);
+    }
+    if paused || (!listen && !speak) {
         let old = lock(&v.runtime).take();
         if old.is_some() {
-            drop(old);
-            log::info!("voice off");
+            let _ = std::thread::Builder::new().spawn(move || drop(old));
         }
         emit_state(app);
         return;
@@ -280,7 +276,8 @@ pub fn refresh(app: &AppHandle) {
         voice: settings.voice.clone(),
         speed: settings.speed,
         name,
-        listen: onboarded && listen,
+        listen,
+        speak,
     };
     if lock(&v.runtime).as_ref().is_some_and(|r| r.key == key) {
         return;
@@ -288,11 +285,14 @@ pub fn refresh(app: &AppHandle) {
     if v.starting.swap(true, Ordering::SeqCst) {
         return;
     }
+    start_echo_guard(app);
     let app = app.clone();
     // Only the voice or speed changed: swap the speaker and keep the
     // microphone listening. The old voice answers until the new one loads.
     let same_ears = lock(&v.runtime).as_ref().is_some_and(|r| {
-        r.key.wake_word == key.wake_word
+        key.speak
+            && r.key.speak
+            && r.key.wake_word == key.wake_word
             && r.key.interrupt == key.interrupt
             && r.key.listen == key.listen
             && r.key.name == key.name
@@ -336,9 +336,29 @@ pub fn refresh(app: &AppHandle) {
                 drop(greeter);
             });
         }
-        let runtime = build(&app, key, &settings);
+        seed_from_bundle(&app);
         let v = voice(&app);
-        *lock(&v.runtime) = Some(runtime);
+        let missing = (key.listen && !models::SPEECH.installed(&v.models))
+            || (key.listen && key.wake_word && !models::WAKE.installed(&v.models))
+            || (key.speak && !models::VOICE.installed(&v.models));
+        if missing {
+            v.starting.store(false, Ordering::SeqCst);
+            ensure_models(&app);
+            return;
+        }
+        let runtime = build(&app, key, &settings);
+        {
+            let mut current = lock(&v.runtime);
+            *current = Some(runtime);
+            if v.pushed.load(Ordering::SeqCst) {
+                if let Some(listener) = current.as_ref().and_then(|r| r.listener.as_ref()) {
+                    listener.send(Control::ListenNow);
+                } else {
+                    v.pushed.store(false, Ordering::SeqCst);
+                    emit_heard(&app, String::new(), true);
+                }
+            }
+        }
         v.starting.store(false, Ordering::SeqCst);
         emit_state(&app);
         // Settings may have changed while loading.
@@ -357,18 +377,28 @@ const ECHO_TAIL: std::time::Duration = std::time::Duration::from_millis(400);
 /// like "just say Hey Duskie" never wakes it. Runs for the whole process.
 /// Only changes are sent (and the current state to a newly built listener):
 /// a push to talk right after speaking unmutes and must stay unmuted.
-pub fn start_echo_guard(app: &AppHandle) {
-    let app = app.clone();
-    std::thread::Builder::new()
+fn start_echo_guard(app: &AppHandle) {
+    if voice(app).echo_started.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let handle = app.clone();
+    let result = std::thread::Builder::new()
         .name("sidekick-echo-guard".into())
         .spawn(move || {
+            let app = handle;
             let mut quiet_since: Option<std::time::Instant> = None;
             // The listener told last, and what it was told.
             let mut told: Option<(usize, bool)> = None;
             // What the island was told about Duskie talking.
             let mut said_speaking = false;
             loop {
-                std::thread::sleep(ECHO_CHECK);
+                let active =
+                    lock(&voice(&app).runtime).is_some() || lock(&voice(&app).greeter).is_some();
+                std::thread::sleep(if active {
+                    ECHO_CHECK
+                } else {
+                    std::time::Duration::from_secs(1)
+                });
                 let v = voice(&app);
                 let talking = lock(&v.greeter).as_ref().is_some_and(Speaker::busy)
                     || lock(&v.runtime)
@@ -404,13 +434,11 @@ pub fn start_echo_guard(app: &AppHandle) {
                     told = Some((id, muted));
                 }
             }
-        })
-        .expect("could not start the echo guard thread");
-}
-
-/// True when the voice model is on disk and can speak the welcome line.
-pub fn voice_ready(app: &AppHandle) -> bool {
-    models::VOICE.installed(&voice(app).models)
+        });
+    if let Err(err) = result {
+        voice(app).echo_started.store(false, Ordering::SeqCst);
+        log::warn!("could not start echo guard: {err}");
+    }
 }
 
 /// Copies shipped voice models from the install/resources tree into app data
@@ -479,23 +507,6 @@ pub fn ensure_models(app: &AppHandle) {
     }
 }
 
-/// Seeds from bundle, then downloads if the voice is still missing. Opens welcome
-/// once the voice can speak (used when onboarding is locked).
-pub fn prepare_then_welcome(app: &AppHandle) {
-    seed_from_bundle(app);
-    if voice_ready(app) {
-        refresh(app);
-        ask::ensure_welcome(app);
-        return;
-    }
-    // Mark greet pending so download completion opens welcome + speaks.
-    voice(app)
-        .pending_welcome_greet
-        .store(true, Ordering::SeqCst);
-    ensure_models(app);
-    emit_state(app);
-}
-
 /// Speaks `text` with the live runtime speaker, or a short-lived greeter.
 /// `started` gets the speaker and utterance ids before any
 /// audio is made, so its events can be told apart. False if nothing will be
@@ -511,6 +522,7 @@ fn say_with(app: &AppHandle, text: &str, started: impl FnOnce(u64, u64)) -> bool
         s.push(id, text);
         s.finish(id);
     };
+    start_echo_guard(app);
     let v = voice(app);
     {
         let runtime = lock(&v.runtime);
@@ -605,18 +617,20 @@ pub fn speak_welcome_step(app: &AppHandle, step: u32) {
     let step = step.min(WELCOME_LINES.len() as u32 - 1);
     let script = WELCOME_LINES[step as usize];
     let v = voice(app);
-    let heard = say_with(app, script, |speaker, utterance| {
-        let mut w = lock(&v.welcome);
-        *w = WelcomeSpeech {
-            step,
-            lines: WELCOME_LINES,
-            script,
-            key: Some((speaker, utterance)),
-            pending: true,
-            ..Default::default()
-        };
-        let _ = app.emit(WELCOME_EVENT, w.clone());
-    });
+    let spoken = lock(&app.state::<AppState>().settings).voice.speak_answers;
+    let heard = spoken
+        && say_with(app, script, |speaker, utterance| {
+            let mut w = lock(&v.welcome);
+            *w = WelcomeSpeech {
+                step,
+                lines: WELCOME_LINES,
+                script,
+                key: Some((speaker, utterance)),
+                pending: true,
+                ..Default::default()
+            };
+            let _ = app.emit(WELCOME_EVENT, w.clone());
+        });
     if !heard {
         let mut w = lock(&v.welcome);
         *w = WelcomeSpeech {
@@ -638,7 +652,20 @@ pub fn say_now(app: &AppHandle, text: &str) {
 /// Speaks the first-run welcome once models are ready. Queues until the voice
 /// finishes downloading if needed.
 pub fn welcome_greet(app: &AppHandle) {
-    if lock(&app.state::<AppState>().settings).onboarded {
+    let (onboarded, spoken, step) = {
+        let state = app.state::<AppState>();
+        let settings = lock(&state.settings);
+        (
+            settings.onboarded,
+            settings.voice.speak_answers,
+            settings.welcome_step,
+        )
+    };
+    if onboarded {
+        return;
+    }
+    if !spoken {
+        speak_welcome_step(app, step);
         return;
     }
     let v = voice(app);
@@ -647,7 +674,6 @@ pub fn welcome_greet(app: &AppHandle) {
         ensure_models(app);
         return;
     }
-    enable_voice_for_onboarding(app);
     if v.welcome_greeted.swap(true, Ordering::SeqCst) {
         v.pending_welcome_greet.store(false, Ordering::SeqCst);
         return;
@@ -657,34 +683,26 @@ pub fn welcome_greet(app: &AppHandle) {
     speak_welcome_step(app, step);
 }
 
-/// Turns voice on during onboarding so wake word and speaking work after setup.
-fn enable_voice_for_onboarding(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    let mut settings = lock(&state.settings).clone();
-    if settings.onboarded || settings.voice.enabled {
-        return;
-    }
-    settings.voice.enabled = true;
-    if let Err(err) = crate::commands::apply_settings(app, settings) {
-        log::warn!("could not enable voice for welcome: {err}");
-    }
-}
-
 fn build(app: &AppHandle, key: Key, settings: &VoiceSettings) -> Runtime {
     let v = voice(app);
     let mut errors = Vec::new();
-    let speaker = match Speaker::start_with_events(
-        &v.models,
-        &settings.voice,
-        settings.speed,
-        Some(speech_events(app)),
-    ) {
-        Ok(s) => Some(s),
-        Err(e) => {
-            errors.push(format!("Speech: {e}"));
-            None
-        }
-    };
+    let speaker = key
+        .speak
+        .then(|| {
+            match Speaker::start_with_events(
+                &v.models,
+                &settings.voice,
+                settings.speed,
+                Some(speech_events(app)),
+            ) {
+                Ok(s) => Some(s),
+                Err(e) => {
+                    errors.push(format!("Speech: {e}"));
+                    None
+                }
+            }
+        })
+        .flatten();
     let handle = app.clone();
     let listener = if !key.listen {
         None
@@ -823,6 +841,10 @@ fn on_heard(app: &AppHandle, heard: Heard) {
             *lock(&SPEECH_ENDED) = (!text.is_empty()).then(std::time::Instant::now);
             emit_heard(app, text, true);
             v.opened_by_voice.store(false, Ordering::SeqCst);
+            if pushed {
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || refresh(&app));
+            }
         }
         Heard::Error(err) => {
             *lock(&v.last_error) = Some(err);
@@ -877,13 +899,27 @@ fn emit_pause(app: &AppHandle, text: String) {
 
 /// Push to talk from Ask mode: listen now, no wake word needed.
 pub fn listen(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let settings = lock(&state.settings);
+    if !settings.voice.enabled || settings.pause.is_active(Utc::now()) || !settings.onboarded {
+        return Err("Voice is unavailable. Check Settings > Voice.".into());
+    }
+    drop(settings);
     let v = voice(app);
-    let runtime = lock(&v.runtime);
-    let Some(listener) = runtime.as_ref().and_then(|r| r.listener.as_ref()) else {
-        return Err("Voice is off. Turn it on in Settings > Voice.".into());
-    };
+    if let Some(listener) = lock(&v.runtime).as_ref().and_then(|r| r.listener.as_ref()) {
+        v.pushed.store(true, Ordering::SeqCst);
+        listener.send(Control::ListenNow);
+        return Ok(());
+    }
+    seed_from_bundle(app);
+    if !models::SPEECH.installed(&v.models) {
+        ensure_models(app);
+        return Err(
+            "Voice models are being prepared. Use the microphone again when they’re ready.".into(),
+        );
+    }
     v.pushed.store(true, Ordering::SeqCst);
-    listener.send(Control::ListenNow);
+    refresh(app);
     Ok(())
 }
 
@@ -895,6 +931,8 @@ pub fn stop(app: &AppHandle) {
         l.send(Control::Cancel);
     }
     stop_speaking(app);
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || refresh(&handle));
     if mascot::current(app) == duskie_core::MascotState::Listening {
         mascot::dispatch(app, MascotEvent::Cancelled);
     }
@@ -1281,6 +1319,7 @@ pub fn download(app: &AppHandle) -> Result<(), String> {
     let app = app.clone();
     std::thread::spawn(move || {
         let v = voice(&app);
+        seed_from_bundle(&app);
         let mut failure = None;
         // Greeting needs the voice; wake/ASR can follow.
         let order = [&models::VOICE, &models::WAKE, &models::SPEECH];
@@ -1314,16 +1353,6 @@ pub fn download(app: &AppHandle) -> Result<(), String> {
                 failure = Some(e.to_string());
                 break;
             }
-            // Open welcome as soon as speech is usable; keep downloading the rest.
-            if model.id == models::VOICE.id && failure.is_none() {
-                enable_voice_for_onboarding(&app);
-                emit_state(&app);
-                let pending = voice(&app).pending_welcome_greet.load(Ordering::SeqCst);
-                let onboarded = lock(&app.state::<AppState>().settings).onboarded;
-                if pending || !onboarded {
-                    ask::ensure_welcome(&app);
-                }
-            }
         }
         v.downloading.store(false, Ordering::SeqCst);
         crate::activity::report(
@@ -1352,10 +1381,13 @@ pub fn download(app: &AppHandle) -> Result<(), String> {
         );
         if let Some(ref err) = failure {
             log::warn!("voice models: {err}");
+            *lock(&v.last_error) = Some(err.clone());
+            if v.pushed.swap(false, Ordering::SeqCst) {
+                emit_heard(&app, String::new(), true);
+            }
         } else {
-            enable_voice_for_onboarding(&app);
+            refresh(&app);
         }
-        refresh(&app);
         emit_state(&app);
         let pending = voice(&app).pending_welcome_greet.load(Ordering::SeqCst);
         let onboarded = lock(&app.state::<AppState>().settings).onboarded;

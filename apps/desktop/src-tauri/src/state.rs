@@ -12,7 +12,7 @@ use duskie_skills::{Engine, Env, Proposal, Skill, Trust};
 use serde::{Deserialize, Serialize};
 
 /// Every sensor the app can run, in the order shown in settings.
-pub const SENSOR_IDS: [&str; 11] = [
+pub const SENSOR_IDS: [&str; 10] = [
     "calendar",
     "downloads",
     "screenshots",
@@ -22,7 +22,6 @@ pub const SENSOR_IDS: [&str; 11] = [
     "claude_code",
     "browser",
     "system",
-    "repos",
     "idle",
 ];
 

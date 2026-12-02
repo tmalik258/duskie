@@ -697,18 +697,6 @@ pub async fn status(app: &AppHandle) -> Vec<SetupItem> {
         .recommended(),
     );
 
-    items.push(
-        SetupItem::new(
-            "code_folders",
-            Group::Connect,
-            "Code folders",
-            "Project status, the project launcher and the end-of-day check.",
-        )
-        .done(!settings.code_folders.is_empty(), "Set", "")
-        .tab("home")
-        .recommended(),
-    );
-
     let composio_on = crate::composio::is_set_up(&settings.composio);
     items.push(
         SetupItem::new(

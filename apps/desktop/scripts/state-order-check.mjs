@@ -55,32 +55,4 @@ for (const change of ["none", "event", "local"]) {
   assert.equal(state.updateProgress, change === "none" ? null : live);
   assert.equal(state.update.version, change === "none" ? "old" : "new");
 }
-const confirm = source.slice(
-  source.indexOf("let confirmedCodeFolders"),
-  source.indexOf("export function updateSettings"),
-);
-let state = {};
-const calls = [];
-const context = {
-  useDuskie: {
-    setState(patch) {
-      state = { ...state, ...patch };
-    },
-  },
-  revalidate(key) {
-    calls.push(key);
-  },
-  api: {},
-};
-vm.runInNewContext(
-  ts.transpileModule(confirm, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText +
-    "\nthis.confirm = confirmSettings;",
-  context,
-);
-context.confirm({ codeFolders: ["a"], savedProjects: [] });
-state.settings = { codeFolders: ["a", "b"], savedProjects: [] }; // Optimistic same-window edit.
-context.confirm({ codeFolders: ["a", "b"], savedProjects: [] });
-context.confirm({ codeFolders: ["a", "b"], savedProjects: [] }); // Command response after event.
-context.confirm({ codeFolders: ["a"], savedProjects: [] });
-assert.deepEqual(calls, ["projects", "repos", "projects", "repos"]);
-console.log("Startup snapshot ordering and confirmed folder refresh checks passed");
+console.log("Startup snapshot ordering checks passed");

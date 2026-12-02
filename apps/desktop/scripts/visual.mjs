@@ -1,5 +1,5 @@
 // Screenshots of the island in each island colour, over a light and a dark
-// desktop: hover card, Ask, Agents, and solid (transparency off). Runs on the
+// desktop: hover card, Ask and solid (transparency off). Runs on the
 // static build with the browser mock and fails on any page error. CI keeps
 // the pictures as an artifact for review.
 //
@@ -83,11 +83,6 @@ const ask = async (p) => {
   await p.waitForTimeout(800);
   await p.getByRole("button", { name: /Ask Duskie/ }).click();
 };
-const agents = async (p) => {
-  await ask(p);
-  await p.waitForTimeout(600);
-  await p.keyboard.press("Control+Tab");
-};
 
 for (const color of colors) {
   const q = `?onboarded${color === "glass" ? "" : `&color=${color}`}`;
@@ -99,7 +94,6 @@ for (const theme of themes) {
 }
 for (const desktop of Object.keys(DESKTOPS)) {
   await shoot("ask", "?onboarded", desktop, ask);
-  await shoot("agents", "?onboarded", desktop, agents);
   await shoot("solid-hover", "?onboarded&solid", desktop, hover);
   await shoot("first-run", "?onboarded&nomodel", desktop, ask);
 }

@@ -21,23 +21,11 @@ export function ItemGuide({ id, onDone }: { id: string; onDone: () => void }) {
           <BrowserInstallPanel onDone={onDone} />
         </div>
       );
-    case "code_folders":
-      return (
-        <FoldersGuide
-          label="Code folders"
-          hint="Projects Duskie watches for status and end-of-day."
-          valueKey="codeFolders"
-          detectKey="codeFolders"
-          onDone={onDone}
-        />
-      );
     case "search_folders":
       return (
         <FoldersGuide
           label="Folders to search"
           hint="Documents and notes Duskie can search from Ask mode."
-          valueKey="indexFolders"
-          detectKey="searchFolders"
           onDone={onDone}
         />
       );
@@ -122,21 +110,9 @@ function McpGuide({ onDone }: { onDone: () => void }) {
   );
 }
 
-function FoldersGuide({
-  label,
-  hint,
-  valueKey,
-  detectKey,
-  onDone,
-}: {
-  label: string;
-  hint: string;
-  valueKey: "codeFolders" | "indexFolders";
-  detectKey: "codeFolders" | "searchFolders";
-  onDone: () => void;
-}) {
+function FoldersGuide({ label, hint, onDone }: { label: string; hint: string; onDone: () => void }) {
   const settings = useDuskie((s) => s.settings);
-  const current = settings[valueKey].join("\n");
+  const current = settings.indexFolders.join("\n");
   const [draft, setDraft] = useState(current);
   const [busy, setBusy] = useState(false);
   useEffect(() => setDraft(current), [current]);
@@ -146,9 +122,9 @@ function FoldersGuide({
     void api
       .setupDetect()
       .then((found) => {
-        const paths = found[detectKey].map((f) => f.path);
+        const paths = found.searchFolders.map((f) => f.path);
         setDraft(paths.join("\n"));
-        return updateSettings({ [valueKey]: paths }).then(onDone);
+        return updateSettings({ indexFolders: paths }).then(onDone);
       })
       .finally(() => setBusy(false));
   };
@@ -158,7 +134,7 @@ function FoldersGuide({
       .split(/[\n;]/)
       .map((f) => f.trim())
       .filter(Boolean);
-    void updateSettings({ [valueKey]: folders }).then(onDone);
+    void updateSettings({ indexFolders: folders }).then(onDone);
   };
 
   return (

@@ -7,7 +7,6 @@
 
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "motion/react";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
-import { useShallow } from "zustand/react/shallow";
 import {
   activityLabel,
   INACTIVITY_MS,
@@ -17,7 +16,7 @@ import {
   useActivities,
   visibleActivities,
 } from "@/lib/activities";
-import { interruptSession, listenToAgents, useAgents, wideScreen } from "@/lib/agents";
+import { useAskTab } from "@/lib/ask-tab";
 import { api } from "@/lib/bridge";
 import { useNow, useSystemLook } from "@/lib/hooks";
 import { PILL_FRESH_MS } from "@/lib/peek";
@@ -35,18 +34,14 @@ import { IslandBubbles } from "./IslandBubbles";
 import { IslandGuide, useGuide } from "./IslandGuide";
 import { CompactTrailing, ExpandedContent } from "./IslandParts";
 import { IslandSettings } from "./IslandSettings";
-import { FullVoice, openBoard, VoicePill, voiceShellWidth } from "./IslandVoice";
+import { FullVoice, VoicePill, voiceShellWidth } from "./IslandVoice";
 import { IslandWash } from "./IslandWash";
 import { IslandWelcome } from "./IslandWelcome";
 import { useBlockBrowserKeys, useFocusLeft, useIntent, useSuggestionKeys } from "./island-hooks";
 import {
-  AGENTS_WIDTH,
   ASK_RADIUS,
   ASK_WIDTH,
-  agentsOpen,
   askOpen,
-  BOARD_WIDE_WIDTH,
-  BOARD_WIDTH,
   COMPACT,
   EXPANDED,
   FULL_VOICE_WIDTH,
@@ -70,10 +65,7 @@ export function Island() {
   const redesign = useRedesign();
   const { mascot, settings, suggestion, hovered: rawHover, visible, ready } = useDuskie();
   const asking = useDuskie((s) => s.ask !== null);
-  const askTab = useAgents((s) => s.tab);
-  const agentsLayout = useAgents((s) => s.layout);
-  const agentCurrent = useAgents((s) => s.current);
-  useEffect(listenToAgents, []);
+  const askTab = useAskTab((s) => s.tab);
   const view = useDuskie((s) => s.ask?.view);
   // The Ask panel itself (not Settings or the welcome shown in its place).
   const askPanel = asking && view !== "welcome";
@@ -81,7 +73,6 @@ export function Island() {
   const voiceStatus = useDuskie((s) => s.voiceStatus);
   const online = useDuskie((s) => s.online);
   const netNotice = useDuskie((s) => s.netNotice);
-  const merging = useDuskie((s) => s.merge !== null);
   const updateProgress = useDuskie((s) => s.updateProgress);
   const updateActivity = useActivities((s) => latestActivity(s.activities, "update"));
   const updateSuppressed = updateActivity?.dismissed;
@@ -100,44 +91,8 @@ export function Island() {
     if (!s.chatId || !last?.streaming) return null;
     return last.tool ? `${last.tool}...` : "Working...";
   });
-  // Agents keep working with Ask closed: a small pill says so, and says
-  // when one needs an answer. Hovering it lists them.
-  const agentWorking = useAgents((s) => {
-    const waiting = s.sessions.find((x) => x.status === "waiting");
-    if (waiting) return `${waiting.agent} needs you`;
-    const live = s.sessions.filter((x) => x.status === "working" || x.status === "waiting");
-    const busy = live.filter((x) => x.status === "working");
-    if (live.length > 1)
-      return busy.length === live.length
-        ? `${live.length} agents working`
-        : `${live.length} agents · ${busy.length} working`;
-    return busy[0] ? `${busy[0].agent}: ${busy[0].project}` : null;
-  });
-  // One ring arc per running agent in the compact pill.
-  const agentDots = useAgents(
-    useShallow((s) => s.sessions.filter((x) => x.status === "working" || x.status === "waiting").map((x) => x.status)),
-  );
-  // A question opens the island by itself, unless Do Not Disturb, a
-  // fullscreen app or a pause says to stay small; it shrinks back once
-  // answered.
-  const questionId = useAgents((s) => s.sessions.find((x) => x.question)?.question?.id ?? null);
-  const fullscreen = useDuskie((s) => s.fullscreen);
-  const [dndOn, setDndOn] = useState(false);
-  useEffect(() => {
-    if (!questionId) return;
-    let live = true;
-    void api
-      .dndGet()
-      .then((v) => live && setDndOn(v === true))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [questionId]);
-  // Skill / action in flight with Ask closed: same slim pill as chat/agents.
-  // Combine outside a store selector so closed-over chat/agent labels stay fresh.
   const activityState = useActivities();
-  const activityNow = useNow(1000);
+  const activityNow = useNow(1000, activityState.activities.length + activityState.local.length > 0);
   const keepProblems = useDuskie((s) => s.settings.redesign.enabled);
   const liveActivities = visibleActivities(
     [...activityState.activities, ...activityState.local],
@@ -166,33 +121,19 @@ export function Island() {
     if (
       mascot !== "working" ||
       chatWorking ||
-      agentWorking ||
       activityState.revision < 0 ||
       [...activityState.activities, ...activityState.local].some(ownsWorking)
     )
       return;
     const timer = setTimeout(() => {
       const current = useActivities.getState();
-      if (
-        [...current.activities, ...current.local].some(ownsWorking) ||
-        useDuskie.getState().chatId ||
-        useAgents.getState().sessions.some((s) => s.status === "working" || s.status === "waiting")
-      )
-        return;
+      if ([...current.activities, ...current.local].some(ownsWorking) || useDuskie.getState().chatId) return;
       useDuskie.setState((s) => (s.mascot === "working" ? { mascot: "idle", running: null } : {}));
       void api.activityReconcile().catch(() => {});
     }, 1000);
     return () => clearTimeout(timer);
-  }, [mascot, chatWorking, agentWorking, activityState]);
-  const agentAsks = useAgents((s) => s.sessions.some((x) => x.status === "waiting"));
-  const working = asking
-    ? null
-    : ((agentAsks ? agentWorking : null) ??
-      updateWorking ??
-      skillWorking ??
-      chatWorking ??
-      agentWorking ??
-      downloadWorking);
+  }, [mascot, chatWorking, activityState]);
+  const working = asking ? null : (updateWorking ?? skillWorking ?? chatWorking ?? downloadWorking);
   // Prefer an exact label match. Multi-download and update-without-activity
   // labels are synthetic, so fall back to the owning row when find misses.
   const displayedActivity = working
@@ -207,9 +148,6 @@ export function Island() {
       (displayedActivity.phase === "awaitingUser" ||
         displayedActivity.phase === "unconfirmed" ||
         activityNow - displayedActivity.lastProgressAt >= INACTIVITY_MS));
-  // An agent waiting on an answer: the mascot looks up curious and the pill
-  // shows an amber dot instead of the busy bars.
-  const asksYou = agentAsks && working === agentWorking;
   const guide = useGuide(waiting);
   // Voice with Ask closed: a compact pill while listening and thinking; the
   // island opens only when the answer starts.
@@ -322,13 +260,7 @@ export function Island() {
   // just flash on the way.
   const guideOnHover = !!waiting && !waiting.background;
   // Pending actions take priority over resuming onboarding on hover.
-  const needsAttention =
-    !!suggestion ||
-    questionId !== null ||
-    merging ||
-    updateProgress !== null ||
-    mascot === "error" ||
-    skillWorking !== null;
+  const needsAttention = !!suggestion || updateProgress !== null || mascot === "error" || skillWorking !== null;
   const hovered = intent && !quiet && (settings.onboarded || guideOnHover || needsAttention);
   const resumeWelcome =
     intent &&
@@ -369,7 +301,6 @@ export function Island() {
     asks?: boolean;
     waiting?: boolean;
     failed?: boolean;
-    dots?: string[];
   } | null = asking
     ? null
     : donePill !== null
@@ -381,20 +312,15 @@ export function Island() {
           : working !== null
             ? {
                 text: working,
-                thinking: !asksYou && !activityWaiting && (!displayedActivity || !terminal(displayedActivity)),
+                thinking: !activityWaiting && (!displayedActivity || !terminal(displayedActivity)),
                 working: true,
-                asks: asksYou,
                 waiting: !!activityWaiting,
                 done: displayedActivity?.phase === "completed",
                 failed: displayedActivity?.phase === "failed",
-                dots: agentDots,
               }
             : focusLeft !== null
               ? { text: `Focus · ${focusLeft}`, thinking: false, focus: true }
               : null;
-  // Only agents at work: hover lists them (and answers in place) instead of
-  // opening Ask.
-  const agentsOnly = voiceQuestion === null && hearing === null && chatWorking === null && agentWorking !== null;
   // Full listening style: the island opens while you talk, with a waveform,
   // a timer and your words larger, instead of the slim pill.
   const fullVoice =
@@ -404,21 +330,17 @@ export function Island() {
     !voicePill.done &&
     (settings.voice.listeningStyle ?? "compact") === "full";
   // Suggestions stay normal during thinking — do not gate them on !voicePill.
-  const askOpens =
-    questionId !== null && !dndOn && !fullscreen && !paused && settings.onboarded && agentsOnly && !quiet;
   const expanded =
     asking ||
-    askOpens ||
     fullVoice ||
     preparingVoice ||
-    (hovered && (!voicePill || agentsOnly || updateWorking !== null || liveActivities.length > 0)) ||
+    (hovered && (!voicePill || updateWorking !== null || liveActivities.length > 0)) ||
     guiding ||
     (OPEN_STATES.has(mascot) && !voicePill && !(redesign && mascot !== "suggesting")) ||
     successCard ||
     (!!suggestion && suggestOpen) ||
     (!!netNotice && !voicePill) ||
-    updateProgress?.phase === "failed" ||
-    merging;
+    updateProgress?.phase === "failed";
   // At rest only the sphere shows. The shell keeps its size (so hover and the
   // orb position do not move) but loses its background.
   const bare =
@@ -430,7 +352,6 @@ export function Island() {
     if (!intent || quiet || asking || !settings.onboarded || updateWorking !== null || suggestion) return;
     if (voiceQuestion === null && liveActivities.length > 0) return;
     if (voiceQuestion === null && working === null) return;
-    if (agentsOnly) return;
     void api.askOpen();
   }, [
     intent,
@@ -439,7 +360,6 @@ export function Island() {
     settings.onboarded,
     voiceQuestion,
     working,
-    agentsOnly,
     updateWorking,
     suggestion,
     liveActivities.length,
@@ -452,7 +372,6 @@ export function Island() {
   const speaking = useDuskie((s) => s.speaking);
   const face =
     mood?.id ??
-    (asksYou && !voiceQuestion && hearing === null ? "curious" : null) ??
     (focusLeft !== null && !voiceQuestion && hearing === null && mascot !== "listening" ? "focus" : null) ??
     (redesign && paused && !voiceQuestion && hearing === null ? "sleepy" : null) ??
     (speaking && mascot !== "listening"
@@ -496,7 +415,7 @@ export function Island() {
   // so a stale tall height does not stick after the chat clears.
   const turnsLen = useDuskie((s) => s.turns.length);
   const chatId = useDuskie((s) => s.chatId);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: triggers only — remeasure when Agents body changes size
+  // biome-ignore lint/correctness/useExhaustiveDependencies: triggers only — remeasure when Ask changes size
   useEffect(() => {
     if (!asking) return;
     let id2 = 0;
@@ -510,15 +429,10 @@ export function Island() {
       cancelAnimationFrame(id1);
       cancelAnimationFrame(id2);
     };
-  }, [asking, view, turnsLen, chatId, askTab, agentCurrent, agentsLayout]);
+  }, [asking, view, turnsLen, chatId, askTab]);
 
   const showGuide =
-    !!waiting &&
-    !waiting.background &&
-    !suggestion &&
-    questionId === null &&
-    !updateProgress &&
-    (mascot === "idle" || mascot === "sleeping");
+    !!waiting && !waiting.background && !suggestion && !updateProgress && (mascot === "idle" || mascot === "sleeping");
   const pillWidth = voicePill
     ? voiceShellWidth(voicePill.text, voicePill.thinking, {
         redesign,
@@ -530,15 +444,14 @@ export function Island() {
           voicePill.focus ||
           voicePill.asks
         ),
-        cancel: agentsOnly || !!voicePill.focus,
+        cancel: !!voicePill.focus,
         indicator: !!(
           voicePill.working ||
           voicePill.thinking ||
           voicePill.done ||
           voicePill.waiting ||
           voicePill.failed ||
-          voicePill.asks ||
-          (voicePill.dots && voicePill.dots.length > 0)
+          voicePill.asks
         ),
       })
     : waiting
@@ -551,16 +464,7 @@ export function Island() {
   const legacyWidth = asking
     ? view === "welcome"
       ? WELCOME_WIDTH
-      : askPanel && askTab === "agents"
-        ? agentsLayout === "board"
-          ? wideScreen()
-            ? BOARD_WIDE_WIDTH
-            : BOARD_WIDTH
-          : // New session is sparse: keep Ask's width until a session is open.
-            agentCurrent === null
-            ? ASK_WIDTH
-            : AGENTS_WIDTH
-        : ASK_WIDTH
+      : ASK_WIDTH
     : expanded
       ? fullVoice
         ? FULL_VOICE_WIDTH
@@ -590,9 +494,7 @@ export function Island() {
       ? settled
         ? resize
         : asking
-          ? askPanel && askTab === "agents"
-            ? agentsOpen
-            : askOpen
+          ? askOpen
           : morphOpen
       : morphClose;
 
@@ -652,7 +554,6 @@ export function Island() {
         suggestion: !!suggestion && suggestOpen,
         suggestPeek: !!suggestion && !suggestOpen,
         waitingForYou: !!waiting && !waiting.minimized && !guiding,
-        merging,
         updateCard: updateProgress?.phase === "failed",
         offline: !online,
         netCard: !!netNotice && !voicePill,
@@ -662,13 +563,9 @@ export function Island() {
         unread: suggestion ? 1 : 0,
         activitiesOpen: expanded && liveActivities.length > 0 && !suggestion,
         mascot,
+        merging: false,
         quietGlance:
-          expanded &&
-          !suggestion &&
-          !merging &&
-          questionId === null &&
-          liveActivities.length === 0 &&
-          (mascot === "idle" || mascot === "sleeping"),
+          expanded && !suggestion && liveActivities.length === 0 && (mascot === "idle" || mascot === "sleeping"),
       })
     : null;
   const redesignLayout =
@@ -678,8 +575,8 @@ export function Island() {
           contentHeight,
           pillWidth: pillModel && pillMeasured ? pillMeasured : pillWidth,
           askTab,
-          agentsWide: agentCurrent !== null,
-          boardWide: agentsLayout === "board" && wideScreen(),
+          agentsWide: false,
+          boardWide: false,
           settingsHeight: view === "settings" ? Math.max(460, contentHeight + 18) : undefined,
           reduced,
           settled: settled || (!expanded && !asking),
@@ -798,21 +695,7 @@ export function Island() {
           <AnimatePresence initial={false}>
             {pillModel && <RedesignPill key={`pill-${pillModel.kind}`} model={pillModel} onWidth={setPillMeasured} />}
             {!pillModel && !expanded && voicePill && (
-              <VoicePill
-                key="voice"
-                {...voicePill}
-                activity={displayedActivity}
-                onOpen={agentsOnly ? () => openBoard() : undefined}
-                onCancel={
-                  agentsOnly
-                    ? () => {
-                        for (const s of useAgents.getState().sessions) {
-                          if (s.status === "working" || s.status === "waiting") interruptSession(s.id);
-                        }
-                      }
-                    : undefined
-                }
-              />
+              <VoicePill key="voice" {...voicePill} activity={displayedActivity} />
             )}
             {!pillModel && !expanded && !bare && !voicePill && (
               <CompactTrailing
@@ -854,13 +737,7 @@ export function Island() {
                         paddingRight: EXPANDED.pad,
                       }
                 }
-                initial={
-                  reduced
-                    ? { opacity: 0 }
-                    : askPanel && askTab === "agents"
-                      ? { opacity: 0, filter: "blur(8px)", y: 10, scale: 0.985 }
-                      : { opacity: 0, y: 4 }
-                }
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 4 }}
                 animate={{ opacity: 1, filter: "blur(0px)", y: 0, scale: 1 }}
                 exit={{
                   opacity: 0,
@@ -868,13 +745,7 @@ export function Island() {
                   y: reduced ? 0 : -3,
                   transition: { duration: 0.1 },
                 }}
-                transition={
-                  reduced
-                    ? { duration: 0 }
-                    : askPanel && askTab === "agents"
-                      ? { duration: 0.34, delay: 0.05, ease: [0.23, 1, 0.32, 1] }
-                      : { duration: 0.18, ease: [0.23, 1, 0.32, 1] }
-                }
+                transition={reduced ? { duration: 0 } : { duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
               >
                 {view === "settings" ? <IslandSettings /> : view === "welcome" ? <IslandWelcome /> : <AskPanel />}
               </motion.div>

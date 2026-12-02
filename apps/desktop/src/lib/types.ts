@@ -297,8 +297,6 @@ export interface AskOpen {
   sentAt?: number;
   /** Which Settings tab to show with view "settings". */
   settingsTab?: string | null;
-  /** Opens Agents with a new session in this project. */
-  project?: string | null;
   /** Ask panel tab to show. */
   tab?: "ask" | "agents" | null;
   /** Rust open generation; stale opens after a close are ignored. */
@@ -420,7 +418,6 @@ export const DEFAULT_SETTINGS: Settings = {
   soundKit: "sidekick",
   paletteHotkey: "Ctrl+Space",
   shortcuts: {
-    agents: "Ctrl+Shift+Space",
     talk: "Ctrl+Alt+Space",
     accept: "Ctrl+Alt+Enter",
     dismiss: "Ctrl+Alt+Backspace",
@@ -458,7 +455,7 @@ export const DEFAULT_SETTINGS: Settings = {
     localOnly: false,
   },
   calendar: { remindMinutes: 5 },
-  semanticSearch: { enabled: true, model: "nomic-embed-text" },
+  semanticSearch: { enabled: false, model: "nomic-embed-text" },
   redesign: { enabled: false },
   directMcp: { servers: [] },
   onboarded: false,
@@ -475,7 +472,7 @@ export const DEFAULT_SETTINGS: Settings = {
   alive: true,
   crashReports: false,
   notifications: {
-    enabled: true,
+    enabled: false,
     apps: {},
     vip: [],
     profile: "normal",
@@ -494,11 +491,11 @@ export const DEFAULT_SETTINGS: Settings = {
   agent: { ask: "outward", places: {} },
   voice: {
     enabled: true,
-    wakeWord: true,
-    speakAnswers: true,
+    wakeWord: false,
+    speakAnswers: false,
     listeningStyle: "compact",
     conversation: true,
-    speakSuggestions: true,
+    speakSuggestions: false,
     interrupt: true,
     voice: "f4",
     speed: 1,
@@ -514,8 +511,8 @@ export const SENSOR_IDS = [
   { id: "window", label: "Active window", hint: "Knows which app is in front; hides the island in fullscreen." },
   {
     id: "claude_code",
-    label: "Claude Code",
-    hint: "Hears when a Claude Code session finishes or needs you (add the hook under AI).",
+    label: "Coding tool alerts",
+    hint: "Hear when Claude Code or Codex finishes, or when Claude Code needs input. Set up hooks under AI.",
   },
   {
     id: "browser",
@@ -668,7 +665,6 @@ export interface Folder {
 }
 
 export interface Found {
-  codeFolders: Folder[];
   searchFolders: Folder[];
   chatModels: string[];
   embedModels: string[];
@@ -685,7 +681,6 @@ export interface Found {
 export type SetupFound = Found;
 
 export interface SetupPlan {
-  codeFolders: string[];
   searchFolders: string[];
   chatModel: string | null;
   claudeHooks: boolean;
@@ -719,7 +714,6 @@ export interface ChatSummary {
 
 /** Shortcut actions besides Ask, in the order Settings shows them. */
 export const SHORTCUT_ACTIONS: { id: string; label: string }[] = [
-  { id: "agents", label: "Agents" },
   { id: "talk", label: "Talk" },
   { id: "accept", label: "Accept the suggestion" },
   { id: "dismiss", label: "Stop or Not now" },

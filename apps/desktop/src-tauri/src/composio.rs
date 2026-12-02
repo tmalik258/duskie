@@ -823,42 +823,6 @@ pub fn from_claude_config(claude_json: &str) -> Option<(String, BTreeMap<String,
     })
 }
 
-/// A file with the chat so far, for Claude Code to pick up.
-pub fn handoff_markdown(
-    messages: &[duskie_ai::Message],
-    reason: Option<&str>,
-    context: &crate::ai::Context,
-) -> String {
-    let mut md = String::from(
-        "# Continued from Duskie\n\nThe user started this in Duskie (a desktop assistant) \
-         with a small local model, which handed it over to you. Read the conversation, then \
-         continue it: answer the latest request, using your tools (including Composio) \
-         where needed. Ask before changing anything.\n",
-    );
-    if let Some(r) = reason {
-        md.push_str(&format!("\nWhy it was handed over: {r}\n"));
-    }
-    if let Some(app) = &context.app {
-        md.push_str(&format!(
-            "\nThe user was in {app}{}.\n",
-            context
-                .title
-                .as_deref()
-                .map(|t| format!(" (window: {t})"))
-                .unwrap_or_default()
-        ));
-    }
-    md.push_str("\n## Conversation\n");
-    for m in messages {
-        let who = match m.role {
-            duskie_ai::Role::User => "User",
-            duskie_ai::Role::Assistant => "Duskie",
-        };
-        md.push_str(&format!("\n**{who}:**\n\n{}\n", m.content.trim()));
-    }
-    md
-}
-
 pub const CHANGED_EVENT: &str = "composio://changed";
 const CONNECT_WAIT: Duration = Duration::from_secs(5 * 60);
 
@@ -1276,29 +1240,5 @@ mod tests {
         assert_eq!(url, "https://mcp.composio.dev/abc");
         assert_eq!(headers.get("x-api-key").map(String::as_str), Some("k"));
         assert!(from_claude_config(r#"{"mcpServers":{}}"#).is_none());
-    }
-
-    #[test]
-    fn handoff_file_carries_the_conversation() {
-        let messages = vec![
-            duskie_ai::Message::user("Move my Jira ticket ABC-1 to Done"),
-            duskie_ai::Message {
-                role: duskie_ai::Role::Assistant,
-                content: "I can only read; Claude Code can do it.".into(),
-            },
-        ];
-        let ctx = crate::ai::Context {
-            app: Some("Visual Studio Code".into()),
-            ..Default::default()
-        };
-        let md = handoff_markdown(
-            &messages,
-            Some("needs a change (JIRA_TRANSITION_ISSUE)"),
-            &ctx,
-        );
-        assert!(md.contains("ABC-1 to Done"));
-        assert!(md.contains("JIRA_TRANSITION_ISSUE"));
-        assert!(md.contains("Visual Studio Code"));
-        assert!(md.find("**User:**").unwrap() < md.find("**Duskie:**").unwrap());
     }
 }

@@ -6,7 +6,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useActivities, visibleActivities } from "@/lib/activities";
-import { setTab, useAgents } from "@/lib/agents";
+import { setTab } from "@/lib/ask-tab";
 import { api } from "@/lib/bridge";
 import { useCached } from "@/lib/cache";
 import { useNow } from "@/lib/hooks";
@@ -18,7 +18,6 @@ import { updateBusy, updateLabel } from "@/lib/updates";
 import { useRedesign } from "@/lib/use-redesign";
 import { ActivityProgress } from "./ActivityProgress";
 import { Icon } from "./Icon";
-import { AwaySection, NeedsYouSection } from "./IslandAgents";
 import { CardChips, CardHead, CardNote } from "./IslandCard";
 import { Tip } from "./Tip";
 
@@ -33,11 +32,6 @@ const MEETING_SOON_MIN = 60;
 /** Missed items shown before "Show N more". */
 const LATER_SHOWN = 3;
 
-function openAgentsBoard() {
-  useAgents.setState({ tab: "agents", layout: "board" });
-  void api.askOpen();
-}
-
 function openHistory() {
   setTab("history");
   void api.askOpen();
@@ -46,18 +40,15 @@ function openHistory() {
 /** Unified island hover: stacked sections, empty ones omit themselves. */
 export function Glance({ paused }: { paused: boolean }) {
   const redesign = useRedesign();
-  const sessions = useAgents((s) => s.sessions);
-  const agentsLive = sessions.some((s) => s.status === "working" || s.status === "waiting");
   const { data: crash, refresh: refreshCrash } = useCached<string | null>("crash", api.crashPending);
   const activityState = useActivities();
   const activityNow = useNow(1000);
   const keepProblems = redesign;
-  // Agent/chat rows belong in the agents list, not the flat activity line.
   const otherActivities = visibleActivities(
     [...activityState.activities, ...activityState.local],
     activityNow,
     keepProblems,
-  ).filter((a) => !(agentsLive && (a.source === "agent" || a.source === "chat")));
+  );
   const now = useNow(30_000);
   const { data: calendar } = useCached<CalendarToday>("calendar-today", api.calendarToday);
   const { data: time } = useCached<AppTime[]>("time-today", api.timeToday);
@@ -102,8 +93,6 @@ export function Glance({ paused }: { paused: boolean }) {
         </div>
       )}
       {focusOpen && <FocusPicker onDone={() => setFocusOpen(false)} />}
-      <NeedsYouSection sessions={sessions} />
-      <AwaySection />
       {otherActivities.length > 0 && (
         <div className="mt-3" style={{ marginLeft: "calc(var(--orb-indent, 0px) * -1)" }}>
           <ActivityProgress sources={["update", "browser", "file", "action", "open"]} />
@@ -438,7 +427,7 @@ function QuickActions({
   // Single row keeps the glance short — two rows stacked taller than the copy.
   return (
     <div className="flex gap-1.5">
-      <AskShiftAgentsButton shift={shift} />
+      <AskButton />
       <FocusShiftPauseButton paused={paused} open={focusOpen} onOpenChange={onFocusOpenChange} shift={shift} />
       {update ? <UpdateButton /> : null}
       <SettingsShiftHistoryButton shift={shift} />
@@ -511,41 +500,13 @@ function SettingsShiftHistoryButton({ shift }: { shift: boolean }) {
   );
 }
 
-/** Ask by default; hold Shift to morph into Agents (one slot, animated icon). */
-function AskShiftAgentsButton({ shift }: { shift: boolean }) {
+function AskButton() {
   const askKeys = shortcutBinding(useDuskie((s) => s.settings.paletteHotkey));
-  const agentsKeys = shortcutBinding(useDuskie((s) => s.settings.shortcuts.agents ?? ""));
   const name = useAssistantName();
-  const reduced = useReducedMotion() ?? false;
-  const agents = shift;
-  const label = agents
-    ? `Agents${keyHint(agentsKeys)}`
-    : `Ask ${name}${keyHint(askKeys)} · Shift for Agents${keyHint(agentsKeys)}`;
   return (
-    <Tip label={label}>
-      <button
-        type="button"
-        aria-label={label}
-        onClick={(e) => {
-          if (e.shiftKey || agents) openAgentsBoard();
-          else void api.askOpen();
-        }}
-        className={qbClass(useRedesign())}
-      >
-        <AnimatePresence mode="popLayout" initial={false}>
-          <motion.span
-            key={agents ? "agents" : "ask"}
-            className="grid place-items-center"
-            initial={reduced ? false : { opacity: 0, scale: 0.7, rotate: agents ? -20 : 20 }}
-            animate={{ opacity: 1, scale: 1, rotate: 0 }}
-            exit={reduced ? undefined : { opacity: 0, scale: 0.7, rotate: agents ? 20 : -20 }}
-            transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
-          >
-            <Icon name={agents ? "terminal" : "ask"} size={15} />
-          </motion.span>
-        </AnimatePresence>
-      </button>
-    </Tip>
+    <RoundButton label={`Ask ${name}${keyHint(askKeys)}`} onClick={() => void api.askOpen()}>
+      <Icon name="ask" size={15} />
+    </RoundButton>
   );
 }
 

@@ -10,7 +10,6 @@ import type { MascotState, Suggestion } from "@/lib/types";
 import { Icon } from "./Icon";
 import { Glance, RoundButton } from "./IslandGlance";
 import { COMPACT, DETAIL, TITLE } from "./island-layout";
-import { MergeCard } from "./MergeCard";
 import { Tip } from "./Tip";
 import { UpdateProgress } from "./UpdateProgress";
 
@@ -112,10 +111,8 @@ export function ExpandedContent({
   const result = useDuskie((s) => s.lastResult);
   const running = useDuskie((s) => s.running);
   const netNotice = useDuskie((s) => s.netNotice);
-  const merge = useDuskie((s) => s.merge);
   const progress = useDuskie((s) => s.updateProgress);
   const reporting = (mascot === "success" || mascot === "error" || mascot === "working") && !suggestion;
-  if (merge && !suggestion) return <MergeCard path={merge.path} />;
   if (netNotice && !suggestion) return <NetNoticeCard notice={netNotice} />;
   if (progress && !suggestion && !latestActivity(activityState.activities, "update")?.dismissed) {
     return (

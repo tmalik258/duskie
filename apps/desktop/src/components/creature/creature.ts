@@ -360,11 +360,17 @@ class FurRenderer {
     this.canvas.addEventListener("webglcontextlost", (e) => {
       e.preventDefault();
       this.lost = true;
+      this.onLost?.();
     });
     this.canvas.addEventListener("webglcontextrestored", () => {
-      this.init();
-      this.lost = false;
-      this.onRestore?.();
+      try {
+        this.init();
+        this.lost = false;
+        this.onRestore?.();
+      } catch {
+        this.lost = true;
+        this.onLost?.();
+      }
     });
     this.init();
   }
@@ -429,6 +435,21 @@ class FurRenderer {
 
 let api = null;
 let failed = false;
+let rendererLost = false;
+const lossListeners = new Set<(lost: boolean) => void>();
+
+function setRendererLost(lost: boolean) {
+  rendererLost = lost;
+  for (const listener of lossListeners) listener(lost);
+}
+
+export function subscribeCreatureLoss(listener: (lost: boolean) => void): () => void {
+  lossListeners.add(listener);
+  listener(rendererLost);
+  return () => {
+    lossListeners.delete(listener);
+  };
+}
 
 function boot() {
   let R;
@@ -448,9 +469,6 @@ function boot() {
     failed = true;
     return null;
   }
-  R.onRestore = () => {
-    for (const m of all) m.dirty = true;
-  };
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const lin = (h) => [1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2);
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -971,6 +989,7 @@ function boot() {
       };
       this.timers = new Set();
       this.dirty = true;
+      this.needsSnapshot = true;
       this.expr = null;
       this.look = X.idle;
       this.eyes = ["pill", "pill"];
@@ -982,10 +1001,12 @@ function boot() {
     }
     /** Renders sharper when the view is zoomed. */
     setScale(k) {
-      const ss = this.size <= 44 ? 3 : this.size <= 130 ? 2.4 : 1.2;
+      // The island's small face does not need the lab preview's supersampling.
+      const ss = this.size <= 44 ? 1.5 : this.size <= 130 ? 1.35 : 1.2;
+      const cap = this.size <= 44 ? 192 : this.size <= 130 ? 288 : 700;
       const px = this.size * this.bleed * dpr * k;
       this.canvas.width = this.canvas.height = Math.round(px);
-      this.res = Math.min(700, Math.round(px * (k > 1 ? Math.max(1.5, (ss / k) * 1.2) : ss)));
+      this.res = Math.min(cap, Math.round(px * (k > 1 ? Math.max(1.25, (ss / k) * 1.1) : ss)));
       this.dirty = true;
     }
     later(ms, fn) {
@@ -1518,7 +1539,10 @@ function boot() {
       this.tapes[1].style.left = half;
     }
     render(now) {
-      if (R.draw(this.uniforms(now), this.res, this.res, this.ctx)) this.dirty = false;
+      if (R.draw(this.uniforms(now), this.res, this.res, this.ctx)) {
+        this.dirty = false;
+        this.needsSnapshot = false;
+      }
     }
     place(now) {
       const s = this.s,
@@ -1564,6 +1588,12 @@ function boot() {
   let raf = 0;
   function frame(now) {
     raf = 0;
+    if (R.lost || document.hidden) return;
+    // Update the visible animation at about 30 fps even on high-refresh displays.
+    if (now - last < 30) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     const t0 = performance.now();
@@ -1572,8 +1602,8 @@ function boot() {
     cursor = (cursor + 1) % Math.max(1, all.length);
     let busy = false;
     for (const m of order) {
-      if (!m.active) continue;
-      busy = true;
+      if (!m.active && !m.needsSnapshot) continue;
+      busy ||= m.active;
       const springs = m.s;
       let moving = false;
       for (const k in springs) {
@@ -1590,17 +1620,34 @@ function boot() {
       )
         m.dirty = true;
       m.place(now);
-      if (m.dirty && performance.now() - t0 < 12) m.render(now);
+      if (m.dirty && performance.now() - t0 < 8) m.render(now);
     }
-    if (busy && !document.hidden) raf = requestAnimationFrame(frame);
+    const needsSnapshot = all.some((mascot) => mascot.needsSnapshot);
+    if (rendererLost && !needsSnapshot) setRendererLost(false);
+    if ((busy || needsSnapshot) && !document.hidden) raf = requestAnimationFrame(frame);
   }
   const wake = () => {
-    if (!raf && all.length) {
-      last = performance.now();
+    if (!raf && all.some((m) => m.active || m.needsSnapshot) && !R.lost && !document.hidden) {
+      last = performance.now() - 30;
       raf = requestAnimationFrame(frame);
     }
   };
-  document.addEventListener("visibilitychange", wake);
+  R.onLost = () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    setRendererLost(true);
+  };
+  const refreshSnapshots = () => {
+    for (const mascot of all) {
+      mascot.dirty = true;
+      mascot.needsSnapshot = true;
+    }
+    wake();
+  };
+  R.onRestore = refreshSnapshots;
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshSnapshots();
+  });
 
   Mascot.prototype.gaze = function (x, y) {
     lastPointer = performance.now();

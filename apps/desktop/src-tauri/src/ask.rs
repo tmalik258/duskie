@@ -101,8 +101,6 @@ pub struct Open {
     /// A tool to start with: "screen" asks about the screen, "clipboard"
     /// shows clipboard history.
     pub tool: Option<&'static str>,
-    /// Opens Agents with a new session in this project.
-    pub project: Option<String>,
     /// Which Settings tab to show with view "settings" ("memory").
     pub settings_tab: Option<&'static str>,
     /// Ask panel tab to show: "ask" or "agents".
@@ -186,9 +184,6 @@ pub fn toggle(app: &AppHandle) {
 }
 
 /// Opens (or closes, if already on) the Agents tab.
-pub fn toggle_agents(app: &AppHandle) {
-    toggle_tab(app, "agents");
-}
 
 fn panel_tab() -> Option<&'static str> {
     PANEL_TAB.lock().ok().and_then(|t| *t)
@@ -276,11 +271,6 @@ fn ensure_welcome_impl(app: &AppHandle) {
     if !needs_welcome(app) || is_deferred() || suggestions::current(app).is_some() {
         return;
     }
-    // Voice gate: do not show welcome until the voice can speak.
-    if !crate::voice::voice_ready(app) {
-        crate::voice::prepare_then_welcome(app);
-        return;
-    }
     open_impl(
         app,
         Open {
@@ -315,9 +305,6 @@ fn open_impl(app: &AppHandle, mut open: Open) {
     }
     open.sent_at = chrono::Utc::now().timestamp_millis();
     open.panel_gen = PANEL_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-    if open.project.is_some() {
-        open.tab = Some("agents");
-    }
     if let Ok(mut t) = PANEL_TAB.lock() {
         *t = open.tab.or(Some("ask"));
     }
@@ -331,7 +318,8 @@ fn open_impl(app: &AppHandle, mut open: Open) {
     let welcome = sticky_welcome(open.view);
     let _ = window.emit(OPEN_EVENT, open);
     if welcome {
-        crate::voice::welcome_greet(app);
+        let handle = app.clone();
+        tauri::async_runtime::spawn_blocking(move || crate::voice::welcome_greet(&handle));
     } else {
         ai::warm_up(app);
     }

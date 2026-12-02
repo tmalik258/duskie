@@ -1,6 +1,5 @@
 mod act;
 mod activity;
-mod agents;
 mod ai;
 mod ask;
 mod ask_tools;
@@ -8,12 +7,10 @@ mod brief;
 mod browser;
 mod chat_prune;
 mod claude_config;
-mod clone;
 mod codex_config;
 mod commands;
 mod composio;
 mod composio_api;
-mod cursor_chats;
 mod decide;
 #[cfg(test)]
 mod decisions_test;
@@ -30,7 +27,6 @@ mod files;
 mod find;
 mod focus;
 mod freeze;
-mod git_watch;
 mod github;
 mod health;
 mod imap;
@@ -51,17 +47,14 @@ mod net;
 mod office;
 mod pipeline;
 mod privacy;
-mod projects;
 mod promises;
 mod quick;
 mod recipes;
 mod rename;
-mod review;
 mod routines;
 mod screen;
 mod search;
 mod secrets;
-mod sessions;
 mod setup;
 mod setup_progress;
 mod shortcuts;
@@ -85,7 +78,7 @@ use duskie_actions::{Capabilities, Executor};
 use duskie_core::{EventBus, MascotEvent, Settings, Storage};
 use duskie_sensors::{
     BrowserBridge, BrowserSensor, ClaudeCodeSensor, ClipboardSensor, DownloadsSensor, IdleSensor,
-    PortsSensor, ReposSensor, Sensor, SensorGate, SystemSensor, WindowSensor,
+    PortsSensor, Sensor, SensorGate, SystemSensor, WindowSensor,
 };
 use duskie_skills::Engine;
 use tauri::{AppHandle, Manager};
@@ -189,7 +182,6 @@ pub fn run() {
             commands::setup_apply,
             commands::claude_add_hooks,
             commands::claude_add_mcp,
-            commands::ai_handoff,
             commands::ai_run_proposal,
             commands::composio_import,
             commands::composio_sign_in,
@@ -197,7 +189,6 @@ pub fn run() {
             commands::composio_status,
             commands::composio_connect,
             commands::composio_use_key,
-            commands::agents_status,
             commands::ai_open_link,
             commands::codex_add_notify,
             commands::codex_add_mcp,
@@ -220,14 +211,6 @@ pub fn run() {
             commands::servers_test,
             commands::servers_allow_write,
             commands::servers_remove,
-            commands::git_status,
-            commands::git_stage,
-            commands::git_unstage,
-            commands::git_commit,
-            commands::git_amend,
-            commands::git_last_commit_pushed,
-            commands::git_message_diff,
-            commands::git_write_message,
             commands::mail_status,
             commands::mail_connect,
             commands::mail_disconnect,
@@ -237,9 +220,6 @@ pub fn run() {
             commands::setup_run,
             commands::backup_export,
             commands::backup_import,
-            commands::projects_list,
-            commands::project_pick_folder,
-            commands::project_launch,
             commands::clipboard_history,
             commands::clipboard_copy,
             commands::voice_status,
@@ -286,38 +266,6 @@ pub fn run() {
             commands::windows_settings_open,
             commands::pc_switch,
             commands::file_open,
-            commands::agent_start,
-            commands::agent_usual,
-            commands::agent_handoff,
-            commands::agent_send,
-            commands::agent_stop,
-            commands::agent_answer,
-            commands::agent_changes,
-            commands::agent_undo,
-            commands::agent_close,
-            commands::agent_terminal,
-            commands::agent_resume,
-            commands::agent_memory,
-            commands::agent_rewind_preview,
-            commands::agent_rewind,
-            commands::agent_files,
-            commands::agent_commands,
-            commands::agent_open_editor,
-            commands::agent_tune,
-            commands::agent_set_mode,
-            commands::agent_control,
-            commands::agent_project,
-            commands::agent_reviews,
-            commands::agent_review_decide,
-            commands::agent_finish,
-            commands::cursor_chats,
-            commands::cursor_open,
-            commands::repos_overview,
-            commands::repo_pull,
-            commands::merge_state,
-            commands::merge_keep,
-            commands::merge_end,
-            commands::repo_open,
             commands::ask_open,
             commands::ask_ensure_welcome,
             commands::ask_defer_welcome,
@@ -367,10 +315,6 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     let (gate_handle, gate) = SensorGate::new(state::gate_state(&settings, Utc::now()));
     let paused = settings.pause.is_active(Utc::now());
     let hotkey = settings.palette_hotkey.clone();
-    let repos = ReposSensor {
-        roots: repo_roots(&settings),
-        hour: settings.end_of_day_hour,
-    };
     let browser_token = browser::load_or_create_token(&data_dir);
     let mcp_token = browser::load_or_create_secret(&data_dir, "mcp-token");
     let bridge = BrowserBridge::default();
@@ -399,10 +343,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
         hovered: Default::default(),
         last_window: Mutex::default(),
         chats: Mutex::default(),
-        ask_proposals: Mutex::new({
-            sessions::restore(&data_dir);
-            ask_tools::load_proposals(&data_dir)
-        }),
+        ask_proposals: Mutex::new(ask_tools::load_proposals(&data_dir)),
         ai_workdir: data_dir.join("claude-workspace"),
         voice: voice::Voice::new(data_dir.join("voice-models")),
         calendar: calendar.clone(),
@@ -424,14 +365,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
 
     activity::start(app);
     pipeline::start(app);
-    // Prefer bundled models; only then network. Welcome opens from the island
-    // once it listens (ask_ensure_welcome), or after models become ready.
-    voice::seed_from_bundle(app);
     voice::refresh(app);
-    voice::start_echo_guard(app);
-    if !settings_onboarded(app) && !voice::voice_ready(app) {
-        voice::prepare_then_welcome(app);
-    }
     // Features wait for island_ready so first paint is not blocked.
     // Sync OS startup entry: defaults to on, but enable() never ran unless
     // the toggle flipped.
@@ -440,8 +374,6 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
         log::warn!("could not sync launch at login: {e}");
     }
     net::start(app);
-    git_watch::start(app);
-    github::start(app);
     tauri::async_runtime::spawn(async move {
         let sensors: Vec<Box<dyn Sensor>> = vec![
             Box::new(DownloadsSensor::new()),
@@ -461,7 +393,6 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
             }),
             Box::new(SystemSensor),
             Box::new(duskie_sensors::CalendarSensor { state: calendar }),
-            Box::new(repos),
             Box::new(IdleSensor::default()),
         ];
         duskie_sensors::spawn_all(sensors, &bus, &gate);
@@ -476,22 +407,8 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
         mascot::dispatch(app, MascotEvent::Rest);
     }
     log::info!("Duskie started");
-    // App and file lists for instant results, ready before Ask first opens.
-    instant::refresh(app);
     freeze::watch(app);
     Ok(())
-}
-
-fn settings_onboarded(app: &tauri::AppHandle) -> bool {
-    state::lock(&app.state::<AppState>().settings).onboarded
-}
-
-pub(crate) fn repo_roots(settings: &Settings) -> Vec<std::path::PathBuf> {
-    if settings.code_folders.is_empty() {
-        ReposSensor::default_roots()
-    } else {
-        settings.code_folders.iter().map(Into::into).collect()
-    }
 }
 
 /// Starts everything Duskie does on its own: briefs, moments, search,
@@ -505,14 +422,13 @@ pub fn start_features(app: &AppHandle) {
     {
         return;
     }
-    let roots = repo_roots(&state::lock(&state.settings));
     timetrack::start(app);
     editors::start(app);
     moments::start(app);
     inbox::start(app);
     mail::start(app);
     recipes::start(app);
-    brief::start(app, state.data_dir.join("last-brief"), roots);
+    brief::start(app, state.data_dir.join("last-brief"));
     search::reindex_folders(app);
     search::start_embedder(app);
     names::start(app);

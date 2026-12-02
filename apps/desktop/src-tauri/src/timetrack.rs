@@ -203,31 +203,20 @@ impl Done {
         )
     }
 
-    /// Gathers today's commits from the code folders and meetings from the
-    /// calendar. Slow (runs git); call off the UI thread.
+    /// Gathers today's meeting titles for the end-of-day summary.
     pub fn gather(app: &AppHandle) -> Self {
-        let (roots, meetings) = {
-            let state = app.state::<AppState>();
-            let roots = crate::repo_roots(&lock(&state.settings));
-            let meetings = duskie_sensors::calendar::on_day(
-                &lock(&state.calendar).meetings,
-                Local::now().date_naive(),
-            )
-            .into_iter()
-            .map(|m| m.title)
-            .collect();
-            (roots, meetings)
-        };
-        let commits = roots
-            .iter()
-            .flat_map(|r| duskie_sensors::repos::find_repos(r))
-            .filter_map(|repo| {
-                let subjects = duskie_actions::gitflow::today_commits(&repo);
-                let name = repo.file_name()?.to_string_lossy().into_owned();
-                (!subjects.is_empty()).then_some((name, subjects))
-            })
-            .collect();
-        Self { commits, meetings }
+        let state = app.state::<AppState>();
+        let meetings = duskie_sensors::calendar::on_day(
+            &lock(&state.calendar).meetings,
+            Local::now().date_naive(),
+        )
+        .into_iter()
+        .map(|meeting| meeting.title)
+        .collect();
+        Self {
+            commits: Vec::new(),
+            meetings,
+        }
     }
 }
 

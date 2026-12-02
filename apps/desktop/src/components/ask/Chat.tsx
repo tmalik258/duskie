@@ -3,7 +3,6 @@
 // The conversation: turns, live steps, the streamed answer, retry and handoff.
 
 import { useEffect, useRef, useState } from "react";
-import { handOff } from "@/lib/agents";
 import { api } from "@/lib/bridge";
 import { useCached } from "@/lib/cache";
 import { useNow } from "@/lib/hooks";
@@ -11,7 +10,7 @@ import { Markdown } from "@/lib/markdown";
 import { extractChoices, splitOptions } from "@/lib/options";
 import { useReveal } from "@/lib/reveal";
 import { askAgain, askWhenOnline, retryLast, setAsk, setAskModel, thinkHarder, useDuskie } from "@/lib/store";
-import { type Agents, type AiSettings, PROVIDER_LABELS, type ProviderStatus, type Turn } from "@/lib/types";
+import { type AiSettings, PROVIDER_LABELS, type ProviderStatus, type Turn } from "@/lib/types";
 import { Tip } from "../Tip";
 import { AnswerOptions, Proposals, pendingCount } from "./Proposals";
 import { FailureCard } from "./States";
@@ -103,7 +102,7 @@ export function Chat({ turns }: { turns: Turn[] }) {
               </p>
             )}
             {t.error && isLast && !t.streaming ? (
-              <FailureCard turn={t} turns={turns} />
+              <FailureCard turn={t} />
             ) : (
               t.error && <p className="ak-err">{t.error}</p>
             )}
@@ -262,12 +261,6 @@ export function Steps({
       </ol>
     </div>
   );
-}
-
-/** The coding agent that gets handoffs, or null when neither is installed. */
-export function useAgentName(): string | null {
-  const { data } = useCached<Agents>("agents", api.agentsStatus);
-  return data?.handoff ?? null;
 }
 
 /** Copy, Retry and Think harder under an answer. Who answered and how fast
@@ -463,44 +456,6 @@ export function Retry() {
         <i className="alt-pre">Alt </i>T
       </kbd>
     </button>
-  );
-}
-
-export function Handoff({ turns, reason }: { turns: Turn[]; reason: string | null }) {
-  const [state, setState] = useState<string>("idle");
-  const agent = useAgentName();
-  const local = useDuskie((s) => s.ask?.localOnly ?? false);
-  if (!agent) return null;
-  const go = () => {
-    // Handing off is the opt-in: this chat leaves the PC from here on.
-    if (local) setAsk({ localOnly: false });
-    setState("opening");
-    const messages = turns.filter((t) => !t.error && t.content.trim()).map(({ role, content }) => ({ role, content }));
-    handOff(messages, reason)
-      .then(() => setState("opened"))
-      .catch((e) => setState(String(e)));
-  };
-  if (state === "opened") {
-    return <p className="mt-1.5 text-[12px] text-[rgb(235_235_245/0.62)]">{agent} carries on in the Agents tab.</p>;
-  }
-  return (
-    <div className="mt-1.5 flex flex-col gap-1">
-      {reason && <p className="text-[12px] text-[rgb(235_235_245/0.6)]">Too much for the local model: {reason}.</p>}
-      {local && (
-        <p className="text-[12px] text-[rgb(235_235_245/0.6)]">
-          This chat is on this PC only. Continuing sends it to {agent}.
-        </p>
-      )}
-      <button
-        type="button"
-        disabled={state === "opening"}
-        onClick={go}
-        className={`ak-chip chip self-start disabled:opacity-50 ${reason ? "primary" : ""}`}
-      >
-        {state === "opening" ? "Opening..." : local ? `Allow and continue in ${agent}` : `Continue in ${agent}`}
-      </button>
-      {state !== "idle" && state !== "opening" && <p className="text-[12px] text-[#ffb4ae]">{state}</p>}
-    </div>
   );
 }
 

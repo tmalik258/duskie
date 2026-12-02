@@ -3,7 +3,6 @@
 import { motion } from "motion/react";
 import { useState } from "react";
 import { acceptActivities, activityElapsedSecs, activityLabel, dismissLocal } from "@/lib/activities";
-import { useAgents } from "@/lib/agents";
 import { api } from "@/lib/bridge";
 import { useNow } from "@/lib/hooks";
 import { REDESIGN_COMPACT } from "@/lib/redesign-layout";
@@ -132,46 +131,6 @@ export function statusNeedsTruncate(label: string, opts?: { cancel?: boolean; in
 
 /** Voice in the compact island: green bars and the words as they come
  * while listening, then "Thinking" with the question until the answer. */
-/** The compact agents pill opens Agents on the board. */
-export function openBoard() {
-  useAgents.setState({ tab: "agents", layout: "board" });
-  void api.askOpen();
-}
-
-export const DOT: Record<string, string> = { working: "#64d2ff", waiting: "#ff9f0a" };
-
-// One arc per running agent around a slow-turning ring: blue works, orange waits.
-export function AgentRing({ states }: { states: string[] }) {
-  const r = 6;
-  const c = 2 * Math.PI * r;
-  const gap = 2.2;
-  const seg = c / states.length - gap;
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      className="size-4 animate-[spin_3s_linear_infinite] motion-reduce:animate-none"
-      role="img"
-      aria-label={`${states.length} agents`}
-    >
-      {states.map((d, i) => (
-        <circle
-          // biome-ignore lint/suspicious/noArrayIndexKey: one arc per agent, in order
-          key={i}
-          cx="8"
-          cy="8"
-          r={r}
-          fill="none"
-          stroke={DOT[d] ?? "rgb(255 255 255 / 0.3)"}
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeDasharray={`${seg} ${c - seg}`}
-          strokeDashoffset={-i * (seg + gap)}
-        />
-      ))}
-    </svg>
-  );
-}
-
 export function VoicePill({
   text,
   thinking,
@@ -181,7 +140,6 @@ export function VoicePill({
   asks,
   waiting,
   failed,
-  dots,
   activity,
   onOpen,
   onCancel,
@@ -194,7 +152,6 @@ export function VoicePill({
   asks?: boolean;
   waiting?: boolean;
   failed?: boolean;
-  dots?: string[];
   activity?: ActivityItem;
   onOpen?: () => void;
   onCancel?: () => void;
@@ -215,7 +172,7 @@ export function VoicePill({
     listening ||
     statusNeedsTruncate(fullLabel, {
       cancel: !!onCancel || !!focus,
-      indicator: !!(thinking || working || done || waiting || failed || asks || (dots && dots.length > 0)),
+      indicator: !!(thinking || working || done || waiting || failed || asks),
     });
   const warn = redesign ? "bg-(--warn)" : "bg-[#ff9f0a]";
   const inkStrong = redesign ? "text-(--ink)" : "text-white/90";
@@ -240,8 +197,6 @@ export function VoicePill({
       <span className={`absolute inset-0 animate-ping rounded-full opacity-60 motion-reduce:animate-none ${warn}`} />
       <span className={`relative size-2 rounded-full ${warn}`} />
     </span>
-  ) : dots && dots.length > 1 ? (
-    <AgentRing states={dots} />
   ) : thinking || working ? (
     <Activity />
   ) : null;

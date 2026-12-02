@@ -6,7 +6,6 @@
 // registry announce string so the island and this stay in sync.
 
 import { useEffect, useRef, useState } from "react";
-import { useAgents } from "@/lib/agents";
 import { type IslandStateId, stateDef } from "@/lib/island-states";
 import { useDuskie } from "@/lib/store";
 import type { MascotState } from "@/lib/types";
@@ -42,7 +41,6 @@ export function Announcer({ registryId }: { registryId?: IslandStateId | null })
   const mascot = useDuskie((s) => s.mascot);
   const last = useDuskie((s) => s.turns[s.turns.length - 1]);
   const turns = useDuskie((s) => s.turns.length);
-  const waiting = useAgents((s) => s.sessions.find((x) => x.question));
 
   useEffect(() => {
     if (registryId) {
@@ -66,10 +64,6 @@ export function Announcer({ registryId }: { registryId?: IslandStateId | null })
     said.current.n = n;
     if (chunk) setLine(plain(chunk));
   }, [last, turns]);
-
-  useEffect(() => {
-    if (waiting?.question) setLine(`${waiting.agent} needs you: ${waiting.question.label}`);
-  }, [waiting?.agent, waiting?.question]);
 
   return (
     <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">

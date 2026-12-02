@@ -891,8 +891,7 @@ async fn run_inner(app: &AppHandle, chat_id: &str, name: &str, args: &Value) -> 
                 .as_str()
                 .map(str::trim)
                 .filter(|p| !p.is_empty())
-                .map(std::path::PathBuf::from)
-                .or_else(|| crate::projects::list(app).into_iter().next());
+                .map(std::path::PathBuf::from);
             let action = args["action"].as_str().unwrap_or_default().to_owned();
             let number = args["number"].as_u64();
             blocking(move || git_tool(&action, path.as_deref(), number)).await

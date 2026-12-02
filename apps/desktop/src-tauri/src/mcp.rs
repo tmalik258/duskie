@@ -216,19 +216,6 @@ fn own_tools() -> Value {
             }
         },
         {
-            "name": "duskie_permission",
-            "description": "Used by Claude Code itself to ask the user before a step in a Duskie session. Never call it yourself.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "tool_name": { "type": "string" },
-                    "input": { "type": "object" },
-                    "tool_use_id": { "type": "string" }
-                },
-                "required": ["tool_name", "input"]
-            }
-        },
-        {
             "name": "duskie_time_today",
             "description": "How the user's time at the computer was spent today, per app and project.",
             "inputSchema": { "type": "object", "properties": {} }
@@ -307,7 +294,6 @@ async fn call(app: &AppHandle, name: &str, args: &Value) -> Value {
         };
     }
     match name {
-        "duskie_permission" => text(crate::sessions::claude_permission(app, args).await),
         "duskie_search" => {
             let query = args["query"].as_str().unwrap_or_default();
             let limit = args["limit"].as_u64().unwrap_or(8).clamp(1, 20) as u32;
@@ -432,7 +418,6 @@ mod tests {
                 "duskie_search",
                 "duskie_notify",
                 "duskie_open_url",
-                "duskie_permission",
                 "duskie_time_today",
                 "duskie_find_files",
                 "duskie_show_in_folder",

@@ -31,7 +31,6 @@ impl Pause {
 
 /// Shortcuts besides Ask, with their defaults.
 pub const SHORTCUTS: &[(&str, &str)] = &[
-    ("agents", "Ctrl+Shift+Space"),
     ("talk", "Ctrl+Alt+Space"),
     ("accept", "Ctrl+Alt+Enter"),
     ("dismiss", "Ctrl+Alt+Backspace"),
@@ -290,11 +289,9 @@ impl Default for MailAccountSettings {
 }
 
 impl Default for NotificationSettings {
-    /// On from the start: nothing changes until Windows is silenced, and
-    /// then only what matters comes up.
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             apps: BTreeMap::new(),
             vip: Vec::new(),
             profile: crate::attention::Profile::Normal,
@@ -356,7 +353,7 @@ pub struct SemanticSearch {
 impl Default for SemanticSearch {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             model: "nomic-embed-text".into(),
         }
     }
@@ -395,9 +392,8 @@ pub struct ComposioSettings {
     pub headers: BTreeMap<String, String>,
 }
 
-/// Voice: on by default. Speech models download on launch when
-/// missing. The microphone is open only while voice is on and Duskie is not
-/// paused.
+/// Push-to-talk is available by default. Wake-word listening and automatic
+/// speech start when enabled. Speech models are prepared when needed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VoiceSettings {
@@ -442,11 +438,11 @@ impl Default for VoiceSettings {
     fn default() -> Self {
         Self {
             enabled: true,
-            wake_word: true,
-            speak_answers: true,
+            wake_word: false,
+            speak_answers: false,
             listening_style: "compact".into(),
             conversation: true,
-            speak_suggestions: true,
+            speak_suggestions: false,
             interrupt: true,
             voice: "f4".into(),
             speed: 1.0,
@@ -707,9 +703,8 @@ pub struct SkillPref {
 }
 
 /// Sensors that only run when switched on explicitly.
-/// Sensors that start switched off. Empty: every sensor is on unless the user
-/// turns it off.
-pub const SENSORS_OFF_BY_DEFAULT: [&str; 0] = [];
+/// Sensors that require the user to opt in.
+pub const SENSORS_OFF_BY_DEFAULT: [&str; 1] = ["claude_code"];
 
 pub const THEMES: [&str; 8] = [
     "atelier", "pearl", "aurora", "chrome", "peach", "mint", "lilac", "onyx",
@@ -1149,6 +1144,32 @@ mod tests {
         assert_eq!(s.island_color, "atelier");
         assert_eq!(Settings::default().island_color, "atelier");
         assert_eq!(Settings::default().theme, "atelier");
+    }
+
+    #[test]
+    fn heavier_features_default_off_and_explicit_preferences_survive() {
+        let fresh = Settings::default();
+        assert!(fresh.voice.enabled);
+        assert!(!fresh.voice.wake_word);
+        assert!(!fresh.voice.speak_answers);
+        assert!(!fresh.semantic_search.enabled);
+        assert!(!fresh.notifications.enabled);
+        assert!(!fresh.sensor_enabled("claude_code"));
+
+        let configured: Settings = serde_json::from_str(
+            r#"{
+            "voice":{"wakeWord":true,"speakAnswers":true},
+            "semanticSearch":{"enabled":true},
+            "notifications":{"enabled":true},
+            "sensors":{"claude_code":true}
+        }"#,
+        )
+        .unwrap();
+        assert!(configured.voice.wake_word);
+        assert!(configured.voice.speak_answers);
+        assert!(configured.semantic_search.enabled);
+        assert!(configured.notifications.enabled);
+        assert!(configured.sensor_enabled("claude_code"));
     }
 
     #[test]

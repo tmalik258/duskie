@@ -83,7 +83,7 @@ export function PrivacyTab({ onError }: { onError: (e: string) => void }) {
             key={id}
             label={label}
             hint={hint}
-            checked={settings.sensors[id] ?? true}
+            checked={settings.sensors[id] ?? id !== "claude_code"}
             onChange={(on) => void save({ sensors: { ...settings.sensors, [id]: on } })}
           />
         ))}

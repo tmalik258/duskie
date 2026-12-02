@@ -104,10 +104,7 @@ export function SpokenLine({ step, onDone }: { step: number; onDone: () => void 
   // No audio coming: pace the words ourselves.
   useEffect(() => {
     if (done.current || pacedFrom !== null) return;
-    if (speech?.silent) {
-      setPacedFrom(Date.now());
-      return;
-    }
+    if (speech?.silent) return;
     if (speech && speech.pieces.length > 0) return;
     const wait = speech?.pending ? PENDING_WAIT_MS : AUDIO_WAIT_MS;
     const id = setTimeout(() => setPacedFrom(Date.now()), wait);
@@ -127,6 +124,12 @@ export function SpokenLine({ step, onDone }: { step: number; onDone: () => void 
   // appears, so the paragraph re-renders once per word, not per frame.
   useEffect(() => {
     if (done.current || list.length === 0) return;
+    if (speech?.silent) {
+      done.current = true;
+      heard.add(step);
+      onDoneRef.current();
+      return;
+    }
     let frame = 0;
     const tick = () => {
       const now = Date.now();
@@ -144,7 +147,7 @@ export function SpokenLine({ step, onDone }: { step: number; onDone: () => void 
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [times, ends, list.length, step]);
+  }, [times, ends, list.length, speech?.silent, step]);
 
   // Already heard earlier in this run: tell the step at once.
   useEffect(() => {
@@ -153,7 +156,7 @@ export function SpokenLine({ step, onDone }: { step: number; onDone: () => void 
 
   // Only the words heard so far are in the layout, so the island grows
   // with the line instead of opening at its full height.
-  const visible = list.slice(0, Math.min(shown, list.length));
+  const visible = speech?.silent ? list : list.slice(0, Math.min(shown, list.length));
   if (visible.length === 0 && !done.current) return <Thinking step={step} />;
   return (
     <p className="font-display text-[17px] leading-snug tracking-[-0.01em] text-white">

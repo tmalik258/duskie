@@ -211,15 +211,8 @@ try {
     await waitFor("an empty chat", () => document.querySelectorAll(".ak-um").length === 0, 3000);
   });
 
-  await test("Ctrl Tab moves through Agents and History", async () => {
+  await test("Ctrl Tab opens History", async () => {
     await page.keyboard.press("Control+Tab");
-    await waitFor(
-      "the Agents tab",
-      () => /^Agents/.test(document.querySelector(".ak-tabs [aria-selected=true]")?.textContent.trim() ?? ""),
-      3000,
-    );
-    await shot("agents");
-    await page.click('.ak-tabs [aria-label="History"]');
     await waitFor(
       "the History tab",
       () => document.querySelector(".ak-tabs [aria-selected=true]")?.getAttribute("aria-label") === "History",

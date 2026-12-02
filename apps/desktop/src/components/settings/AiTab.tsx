@@ -109,14 +109,6 @@ const CLOUD_KEYS: Record<CloudId, { url: string; site: string; model: string }> 
   openrouter: { url: "https://openrouter.ai/settings/keys", site: "OpenRouter", model: "openrouter/auto" },
 };
 
-const CODING_AGENTS: [string, string][] = [
-  ["auto", "Higher of Claude Code / Codex in the list above"],
-  ["claude_code", "Claude Code"],
-  ["codex", "Codex"],
-  ["copilot", "GitHub Copilot CLI"],
-  ["cursor", "Cursor agent CLI"],
-];
-
 function Providers({ ai, onError }: { ai: AiSettings; onError: (e: string) => void }) {
   // Last known answers paint at once; dots and lists only change when the data does.
   // Revalidate on mount so StatusDot and model lists agree with Ollama right now.
@@ -381,14 +373,6 @@ function Providers({ ai, onError }: { ai: AiSettings; onError: (e: string) => vo
           </DragRow>
         ))}
       </Reorder.Group>
-      <Field label="Coding agent" hint="Makes changes for Ask">
-        <Select
-          label="Coding agent"
-          value={ai.codingAgent}
-          options={CODING_AGENTS}
-          onChange={(codingAgent) => void save({ codingAgent })}
-        />
-      </Field>
       <div>
         <Button
           small
@@ -730,7 +714,9 @@ function VoiceSection({ voice, onError }: { voice: VoiceSettings; onError: (e: s
             ? voice.wakeWord
               ? `Listening for Hey ${name}.`
               : "Ready. Use the mic button or the Talk shortcut."
-            : "Starting the microphone..."}
+            : voice.wakeWord
+              ? "Starting the microphone..."
+              : "Use the mic button or Talk shortcut."}
         </p>
       )}
       {status?.error && <p className="text-[12px] text-red-400">{status.error}</p>}
@@ -738,7 +724,7 @@ function VoiceSection({ voice, onError }: { voice: VoiceSettings; onError: (e: s
         label="Wake word"
         hint="Off: only the mic button listens"
         checked={voice.wakeWord}
-        onChange={(wakeWord) => void set({ wakeWord })}
+        onChange={(wakeWord) => void set({ wakeWord, ...(wakeWord ? { enabled: true } : {}) })}
       />
       <div className="flex items-center justify-between gap-4 text-[14px]">
         <div className="min-w-0">

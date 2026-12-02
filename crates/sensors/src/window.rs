@@ -34,18 +34,28 @@ impl Sensor for WindowSensor {
     }
 
     fn spawn(self: Box<Self>, bus: EventBus, gate: SensorGate) -> JoinHandle<()> {
+        let (samples, mut receiver) = tokio::sync::mpsc::channel(1);
+        let worker = std::thread::Builder::new()
+            .name("duskie-window-sensor".into())
+            .spawn(move || {
+                while !samples.is_closed() {
+                    if let Ok(win) = active_win_pos_rs::get_active_window() {
+                        let fullscreen = fullscreen_monitor();
+                        if samples.blocking_send((win, fullscreen)).is_err() {
+                            break;
+                        }
+                    }
+                    std::thread::sleep(CHECK_EVERY);
+                }
+            });
+        if let Err(err) = worker {
+            log::warn!("could not start window sensor: {err}");
+        }
         tokio::spawn(async move {
             let own_pid = u64::from(std::process::id());
             let mut last: Option<(String, String, Option<Rect>)> = None;
             let mut last_raw: Option<Rect> = None;
-            let mut tick = tokio::time::interval(CHECK_EVERY);
-            loop {
-                tick.tick().await;
-                let Ok(Ok(win)) =
-                    tokio::task::spawn_blocking(active_win_pos_rs::get_active_window).await
-                else {
-                    continue;
-                };
+            while let Some((win, raw)) = receiver.recv().await {
                 let passing_by = win
                     .process_path
                     .file_name()
@@ -56,9 +66,6 @@ impl Sensor for WindowSensor {
                 }
                 // Fullscreen is part of the key: pressing F11 or Esc changes
                 // nothing else about the window.
-                let raw = tokio::task::spawn_blocking(fullscreen_monitor)
-                    .await
-                    .unwrap_or_default();
                 // Only trust fullscreen once it holds for two checks, so a
                 // passing overlay never hides the island.
                 let fullscreen = raw.filter(|_| raw == last_raw);

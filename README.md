@@ -72,7 +72,7 @@ Updates come to the island on their own (Settings > Home > Tell me about new ver
 - **Your own skills**: drop YAML files into the folder shown in Settings > Found on this PC (format in `skills/README.md`).
 - **Press Ctrl+Space** (or the search button on the island) and the island becomes Ask mode: type a command or ask anything, and the answer streams right there. Attach the app you were in or your clipboard with the chips; "This PC only" keeps the chat on a local model. Esc or a click elsewhere folds it back; the conversation stays for next time.
 - **Copy an error or stack trace.** The island offers Explain and fix, which asks AI with the error attached.
-- **Claude Code sessions**: add the hook from Settings > AI and the island tells you when a session finishes or is waiting for you.
+- **Coding tool alerts**: add the hooks in Settings > AI to opt in. Duskie can tell you when Claude Code or Codex finishes, or when Claude Code needs your input.
 - **Undo**: files Duskie creates (conversions, extracted folders) can be sent to the Recycle Bin from the island or Settings > History for 24 hours.
 - **Low disk or memory**: the island warns once and offers Storage settings or Task Manager.
 - **Step away** for 5 minutes and suggestions wait for you instead of expiring unseen.
@@ -81,11 +81,11 @@ Updates come to the island on their own (Settings > Home > Tell me about new ver
 - **Search my stuff**: type in Ask mode and pick Search. Pick folders under Settings > Privacy and data. With Ollama running, `ollama pull nomic-embed-text` adds search by meaning (embeddings stay on this PC).
 - **Claude Code can use Duskie** through MCP: press Add for me in Settings > Connections.
 - **What's on my screen?**: pick it in Ask mode, or turn on the Screenshot chip to send one with your next question. Duskie only captures when you ask.
-- **Voice**: on by default (Settings > AI > Voice; about 205 MB of speech models download once). Say "Hey Duskie" and your question; the island shows your words as you speak and the answer is read aloud with Supertonic (10 voices to pick from in Settings > AI > Voice). Talking over an answer stops it, and after an answer you can reply without the wake word. Suggestions are read out too, and you can answer them by voice ("the first one", "not now"). There is a mic button in Ask mode for push to talk.
+- **Voice**: use the mic button in Ask or the Talk shortcut for push-to-talk. Turn on the wake word or spoken replies in Settings > AI > Voice. Speech models are prepared when you use voice.
 - **Settings** open inside the island (tray, the island's Settings button, or "Open settings" in Ask mode).
 - **Meetings**: connect Composio in Settings > Connections, then Google Calendar or Outlook. A few minutes before a meeting the island offers Join call and Prep with AI; afterwards it offers to draft the follow-up from your Fathom notes (connect Fathom too). Suggestions wait quietly while you are in a meeting.
-- **Morning brief**: the first time you sit down each day, one card with yesterday's time, repos with unsaved work and PRs waiting on you (if the GitHub CLI `gh` is signed in). Plan my day hands it to your AI.
-- **End of day**: a time summary to paste into your standup, and repos with unsaved work.
+- **Morning brief**: the first time you sit down each day, one card with yesterday’s time and your upcoming meetings. Plan my day hands it to your AI.
+- **End of day**: a time summary to paste into your standup.
 - **Learns**: three Not nows in a row quiet a skill for a while; **Always do this** on a suggestion makes it automatic (see Settings > Skills > Automations). Low-priority suggestions are saved for later instead of popping up; a small number on the island shows how many.
 - **Shortcuts** for Talk, Accept, Not now, Ask about the screen, Clipboard history, Pause and Settings. Record your own in Settings > Home > Shortcuts.
 

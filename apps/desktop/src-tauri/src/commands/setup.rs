@@ -115,7 +115,6 @@ pub fn composio_import(app: AppHandle) -> CmdResult<Settings> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
-    code_folders: Vec<crate::detect::Folder>,
     search_folders: Vec<crate::detect::Folder>,
     chat_models: Vec<String>,
     embed_models: Vec<String>,
@@ -150,13 +149,10 @@ pub async fn setup_detect(app: AppHandle) -> Found {
     }
     let home = dirs::home_dir().unwrap_or_default();
     let claude_json = std::fs::read_to_string(home.join(".claude.json")).unwrap_or_default();
-    let (code_folders, search_folders) = tauri::async_runtime::spawn_blocking(|| {
-        (crate::detect::code_roots(), crate::detect::search_folders())
-    })
-    .await
-    .unwrap_or_default();
+    let search_folders = tauri::async_runtime::spawn_blocking(crate::detect::search_folders)
+        .await
+        .unwrap_or_default();
     Found {
-        code_folders,
         search_folders,
         chat_models,
         embed_models,
@@ -183,7 +179,6 @@ pub async fn setup_detect(app: AppHandle) -> Found {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
-    code_folders: Vec<String>,
     search_folders: Vec<String>,
     chat_model: Option<String>,
     claude_hooks: bool,
@@ -199,10 +194,6 @@ pub struct Plan {
 pub async fn setup_apply(app: AppHandle, plan: Plan) -> CmdResult<Vec<String>> {
     let mut done = Vec::new();
     let mut settings = lock(&app.state::<AppState>().settings).clone();
-    if !plan.code_folders.is_empty() {
-        settings.code_folders = plan.code_folders;
-        done.push("Code folders set".to_owned());
-    }
     if !plan.search_folders.is_empty() {
         settings.index_folders = plan.search_folders;
         done.push("Search folders set".to_owned());
@@ -218,7 +209,7 @@ pub async fn setup_apply(app: AppHandle, plan: Plan) -> CmdResult<Vec<String>> {
         let _ = crate::voice::download(&app);
     }
     if plan.claude_hooks {
-        crate::claude_config::add_hooks()?;
+        claude_add_hooks(app.clone())?;
         done.push("Claude Code hooks added".to_owned());
     }
     if plan.claude_mcp {
@@ -241,10 +232,21 @@ pub async fn setup_apply(app: AppHandle, plan: Plan) -> CmdResult<Vec<String>> {
     Ok(done)
 }
 
+fn enable_coding_alerts(app: &AppHandle) -> CmdResult<()> {
+    let mut settings = lock(&app.state::<AppState>().settings).clone();
+    if !settings.sensor_enabled("claude_code") {
+        settings.sensors.insert("claude_code".into(), true);
+        super::apply_settings(app, settings)?;
+    }
+    Ok(())
+}
+
 /// Adds Duskie's hooks to Claude Code's settings (backed up first).
 #[tauri::command]
-pub fn claude_add_hooks() -> CmdResult<Option<String>> {
-    crate::claude_config::add_hooks().map(|b| b.map(|p| p.display().to_string()))
+pub fn claude_add_hooks(app: AppHandle) -> CmdResult<Option<String>> {
+    let backup = crate::claude_config::add_hooks()?;
+    enable_coding_alerts(&app)?;
+    Ok(backup.map(|p| p.display().to_string()))
 }
 
 /// Adds Duskie's MCP server to Claude Code with `claude mcp add`.
@@ -266,7 +268,9 @@ pub async fn claude_add_mcp(app: AppHandle) -> CmdResult<()> {
 #[tauri::command]
 pub fn codex_add_notify(app: AppHandle) -> CmdResult<Option<String>> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    crate::codex_config::add_notify(&dir).map(|b| b.map(|p| p.display().to_string()))
+    let backup = crate::codex_config::add_notify(&dir)?;
+    enable_coding_alerts(&app)?;
+    Ok(backup.map(|p| p.display().to_string()))
 }
 
 /// Adds Duskie's MCP server to Codex's settings.

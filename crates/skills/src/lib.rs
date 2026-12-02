@@ -157,60 +157,12 @@ const BUILTIN: &[(&str, &str)] = &[
         include_str!("../../../skills/files/screenshot.yaml"),
     ),
     (
-        "dev/repo-status.yaml",
-        include_str!("../../../skills/dev/repo-status.yaml"),
-    ),
-    (
-        "dev/incoming.yaml",
-        include_str!("../../../skills/dev/incoming.yaml"),
-    ),
-    (
-        "dev/base-moved.yaml",
-        include_str!("../../../skills/dev/base-moved.yaml"),
-    ),
-    (
-        "dev/clone.yaml",
-        include_str!("../../../skills/dev/clone.yaml"),
-    ),
-    (
-        "dev/clone-have.yaml",
-        include_str!("../../../skills/dev/clone-have.yaml"),
-    ),
-    (
-        "dev/cloned.yaml",
-        include_str!("../../../skills/dev/cloned.yaml"),
-    ),
-    (
-        "dev/github-ci.yaml",
-        include_str!("../../../skills/dev/github-ci.yaml"),
-    ),
-    (
-        "dev/github-review.yaml",
-        include_str!("../../../skills/dev/github-review.yaml"),
-    ),
-    (
-        "dev/github-merged.yaml",
-        include_str!("../../../skills/dev/github-merged.yaml"),
-    ),
-    (
         "dev/stuck.yaml",
         include_str!("../../../skills/dev/stuck.yaml"),
     ),
     (
-        "dev/env-file.yaml",
-        include_str!("../../../skills/dev/env-file.yaml"),
-    ),
-    (
-        "dev/docker.yaml",
-        include_str!("../../../skills/dev/docker.yaml"),
-    ),
-    (
         "dev/claude-permission.yaml",
         include_str!("../../../skills/dev/claude-permission.yaml"),
-    ),
-    (
-        "dev/unsaved-work.yaml",
-        include_str!("../../../skills/dev/unsaved-work.yaml"),
     ),
     (
         "system/day-summary.yaml",

@@ -187,11 +187,25 @@ fn set_embed_error(err: Option<String>) {
 
 /// Embeds indexed items in the background, a batch at a time.
 pub fn start_embedder(app: &AppHandle) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if !lock(&app.state::<AppState>().settings)
+        .semantic_search
+        .enabled
+        || STARTED.swap(true, Ordering::Relaxed)
+    {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         loop {
             // Embedding is heavy: only while plugged in and not paused.
-            if crate::state::is_paused(&app) || !duskie_sensors::on_mains() {
+            if !lock(&app.state::<AppState>().settings)
+                .semantic_search
+                .enabled
+                || crate::state::is_paused(&app)
+                || !duskie_sensors::on_mains()
+            {
                 tokio::time::sleep(Duration::from_secs(60)).await;
                 continue;
             }

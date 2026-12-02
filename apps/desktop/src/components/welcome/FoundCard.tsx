@@ -21,15 +21,6 @@ interface Pick {
 /** Only things not already applied — remount after Hide must not re-offer them. */
 function picksFrom(f: SetupFound, off: Set<string>, settings: Settings): Pick[] {
   const list: Omit<Pick, "on">[] = [];
-  const repos = f.codeFolders.reduce((n, c) => n + c.repos, 0);
-  if (f.codeFolders.length > 0 && settings.codeFolders.length === 0) {
-    const labels = f.codeFolders.map((c) => c.label).join(", ");
-    list.push({
-      id: "code",
-      title: "Code",
-      hint: repos > 0 ? `${labels} · ${repos} repos` : labels,
-    });
-  }
   if (f.searchFolders.length > 0 && settings.indexFolders.length === 0) {
     list.push({
       id: "search",
@@ -60,9 +51,9 @@ export function FoundCard({ onDone }: { onDone: () => void }) {
   const settings = useDuskie((s) => s.settings);
   const { data: found, refresh } = useCached<SetupFound>("setup-detect", api.setupDetect);
   const { refresh: refreshStatus } = useCached(SETUP_STATUS_CACHE_KEY, api.setupStatus);
-  // Unticked rows; everything else found is on. Kept apart from the data so a
-  // refresh in the background never resets your choices.
-  const [off, setOff] = useState<Set<string>>(() => new Set());
+  // Optional indexing and coding integrations start unchecked. Keep choices
+  // separate so a refresh never resets them.
+  const [off, setOff] = useState<Set<string>>(() => new Set(["search", "hooks", "mcp"]));
   const [busy, setBusy] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +90,6 @@ export function FoundCard({ onDone }: { onDone: () => void }) {
     setError(null);
     void api
       .setupApply({
-        codeFolders: on("code") ? found.codeFolders.map((f) => f.path) : [],
         searchFolders: on("search") ? found.searchFolders.map((f) => f.path) : [],
         chatModel: null,
         claudeHooks: on("hooks"),
