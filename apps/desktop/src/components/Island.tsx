@@ -625,9 +625,10 @@ export function Island() {
   if (!ready) return null;
 
   // The orb scales from its top-left corner, so these are its visual corner.
-  const orbScale = askPanel ? ASK_MASCOT.size / ORB : asking ? ASK_ORB / ORB : expanded ? 1 : COMPACT.orb / ORB;
-  const orbX = askPanel ? ASK_MASCOT.x : expanded ? EXPANDED.pad : (COMPACT.height - COMPACT.orb) / 2 + 1;
-  const orbY = askPanel ? ASK_MASCOT.y : expanded ? EXPANDED.pad : (COMPACT.height - COMPACT.orb) / 2;
+  const compactOrb = bare ? COMPACT.idleOrb : COMPACT.orb;
+  const orbScale = askPanel ? ASK_MASCOT.size / ORB : asking ? ASK_ORB / ORB : expanded ? 1 : compactOrb / ORB;
+  const orbX = askPanel ? ASK_MASCOT.x : expanded ? EXPANDED.pad : (COMPACT.height - compactOrb) / 2 + 1;
+  const orbY = askPanel ? ASK_MASCOT.y : expanded ? EXPANDED.pad : (COMPACT.height - compactOrb) / 2;
   const mascotX = redesignLayout?.geom.mascotX ?? orbX;
   const mascotY = redesignLayout?.geom.mascotY ?? orbY;
   const mascotSize = redesignLayout?.geom.mascotSize ?? ORB;

@@ -471,8 +471,9 @@ pub struct AiSettings {
     /// One key for hundreds of models, some free.
     pub openrouter: CloudPref,
     pub semif: SemIfPref,
-    /// Let SemIf or the local model rank suggestion options.
-    pub decisions: bool,
+    /// Let a local model rank suggestions in the background. Legacy default-on
+    /// profiles ask for a fresh opt-in through this setting.
+    pub background_ranking: bool,
     /// New Ask chats start with This PC only on: the chat stays on the
     /// local model and is never handed to a cloud agent. Each chat can
     /// still turn it off for itself.
@@ -583,7 +584,7 @@ impl Default for AiSettings {
             groq: CloudPref::default(),
             openrouter: CloudPref::default(),
             semif: SemIfPref::default(),
-            decisions: true,
+            background_ranking: false,
             local_only: false,
         }
     }
@@ -1154,13 +1155,18 @@ mod tests {
         assert!(!fresh.voice.speak_answers);
         assert!(!fresh.semantic_search.enabled);
         assert!(!fresh.notifications.enabled);
+        assert!(!fresh.ai.background_ranking);
         assert!(!fresh.sensor_enabled("claude_code"));
+
+        let legacy: Settings = serde_json::from_str(r#"{"ai":{"decisions":true}}"#).unwrap();
+        assert!(!legacy.ai.background_ranking);
 
         let configured: Settings = serde_json::from_str(
             r#"{
             "voice":{"wakeWord":true,"speakAnswers":true},
             "semanticSearch":{"enabled":true},
             "notifications":{"enabled":true},
+            "ai":{"backgroundRanking":true},
             "sensors":{"claude_code":true}
         }"#,
         )
@@ -1169,6 +1175,7 @@ mod tests {
         assert!(configured.voice.speak_answers);
         assert!(configured.semantic_search.enabled);
         assert!(configured.notifications.enabled);
+        assert!(configured.ai.background_ranking);
         assert!(configured.sensor_enabled("claude_code"));
     }
 

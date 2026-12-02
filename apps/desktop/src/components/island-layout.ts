@@ -44,6 +44,7 @@ export const COMPACT = {
   height: 36,
   radius: 18,
   orb: 26,
+  idleOrb: 34,
 };
 export const EXPANDED = { width: 388, minHeight: 78, radius: 30, pad: PANEL_PAD };
 /** Ask mode, as in the design: 420 wide, 580 for the Agents tab. */

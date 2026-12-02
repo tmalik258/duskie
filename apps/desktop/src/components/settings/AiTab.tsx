@@ -71,7 +71,7 @@ export function AiTab({ onError }: { onError: (e: string) => void }) {
       </Section>
       <Section
         collapsible
-        summary={ai.decisions ? "Best option first" : "Off"}
+        summary={ai.backgroundRanking ? "Best option first" : "Off"}
         title="Ranking"
         keywords="semif decisions t1 order options"
       >
@@ -593,9 +593,10 @@ function Ranking({ ai, onError }: { ai: AiSettings; onError: (e: string) => void
   return (
     <>
       <Toggle
-        label="Rank suggestion options"
-        checked={ai.decisions}
-        onChange={(decisions) => void save({ decisions })}
+        label="Rank suggestions in the background"
+        hint="Starts a local AI model when a suggestion appears. This can use several GB of memory."
+        checked={ai.backgroundRanking}
+        onChange={(backgroundRanking) => void save({ backgroundRanking })}
       />
       <Toggle
         label="Use SemIf"

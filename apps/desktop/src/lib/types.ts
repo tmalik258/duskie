@@ -197,7 +197,7 @@ export interface AiSettings {
     revision: string;
     gguf: string;
   };
-  decisions: boolean;
+  backgroundRanking: boolean;
   /** New Ask chats start with This PC only on. */
   localOnly: boolean;
 }
@@ -451,7 +451,7 @@ export const DEFAULT_SETTINGS: Settings = {
       revision: "main",
       gguf: "",
     },
-    decisions: true,
+    backgroundRanking: false,
     localOnly: false,
   },
   calendar: { remindMinutes: 5 },

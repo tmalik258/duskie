@@ -330,7 +330,7 @@ fn semif(app: &AppHandle, ai: &AiSettings) -> SemIf {
 pub fn deciders(app: &AppHandle, settings: &Settings) -> Vec<Arc<dyn Decider>> {
     let ai = &settings.ai;
     let mut out: Vec<Arc<dyn Decider>> = Vec::new();
-    if !ai.decisions {
+    if !ai.background_ranking {
         return out;
     }
     if ai.semif.enabled {
