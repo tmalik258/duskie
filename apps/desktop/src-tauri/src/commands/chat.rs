@@ -50,15 +50,22 @@ pub fn timings_recent(app: AppHandle) -> Vec<crate::timings::Timing> {
 
 /// Turns the island into Ask mode, optionally with a prompt.
 #[tauri::command]
-pub fn ask_open(app: AppHandle, prompt: Option<String>, ask: bool) {
-    ask::open(
-        &app,
-        ask::Open {
-            prompt,
-            ask,
-            ..Default::default()
-        },
-    );
+pub async fn ask_open(app: AppHandle, prompt: Option<String>, ask: bool) {
+    // Opening Ask reads the clipboard before taking focus.
+    if let Err(err) = tauri::async_runtime::spawn_blocking(move || {
+        ask::open(
+            &app,
+            ask::Open {
+                prompt,
+                ask,
+                ..Default::default()
+            },
+        );
+    })
+    .await
+    {
+        log::error!("could not open Ask: {err}");
+    }
 }
 
 /// Shows welcome when the island is ready and onboarding is not done yet.

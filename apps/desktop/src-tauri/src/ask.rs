@@ -103,7 +103,7 @@ pub struct Open {
     pub tool: Option<&'static str>,
     /// Which Settings tab to show with view "settings" ("memory").
     pub settings_tab: Option<&'static str>,
-    /// Ask panel tab to show: "ask" or "agents".
+    /// Ask panel tab to show.
     pub tab: Option<&'static str>,
     /// When the open was asked for (ms since 1970), for the open-to-ready
     /// timing.
@@ -182,8 +182,6 @@ pub fn register(app: &AppHandle, hotkey: &str) -> Result<(), String> {
 pub fn toggle(app: &AppHandle) {
     toggle_tab(app, "ask");
 }
-
-/// Opens (or closes, if already on) the Agents tab.
 
 fn panel_tab() -> Option<&'static str> {
     PANEL_TAB.lock().ok().and_then(|t| *t)

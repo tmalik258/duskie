@@ -88,9 +88,9 @@ pub fn refresh(app: &AppHandle) {
         .as_ref()
         .is_none_or(|(at, _)| at.elapsed() > FILES_FRESH);
     if stale && !FILES_BUSY.swap(true, Ordering::SeqCst) {
-        let roots = file_roots(app);
+        let app = app.clone();
         std::thread::spawn(move || {
-            let list = index(&roots);
+            let list = index(&file_roots(&app));
             *lock(&FILES) = Some((Instant::now(), list));
             FILES_BUSY.store(false, Ordering::SeqCst);
         });
