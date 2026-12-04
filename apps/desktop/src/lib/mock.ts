@@ -1,6 +1,7 @@
 // Browser-only stand-in for the Rust core, used when the UI runs outside
 // Tauri. It mimics the app loosely; the real rules live in Rust.
 
+import type { MailStatus } from "./types";
 import {
   type ActivitySnapshot,
   type CloudId,
@@ -18,6 +19,7 @@ type Handler = (payload: unknown) => void;
 
 const handlers = new Map<string, Set<Handler>>();
 let settings: Settings = structuredClone(DEFAULT_SETTINGS);
+let mailStatus: MailStatus = { state: "disconnected", configured: true, lastOk: null, error: null, provider: null };
 if (typeof localStorage !== "undefined") {
   try {
     Object.assign(settings, JSON.parse(localStorage.getItem("sidekick.mock.savedFolders") ?? "{}"));
@@ -31,6 +33,7 @@ const previewFlag = (name: string) => typeof location !== "undefined" && new URL
 if (typeof location !== "undefined") {
   const q = new URLSearchParams(location.search);
   if (q.has("onboarded")) settings.onboarded = true;
+  if (q.has("redesign")) settings.redesign = { enabled: true };
   settings.islandColor = (q.get("color") as Settings["islandColor"] | null) ?? settings.islandColor;
   settings.theme = (q.get("theme") as Settings["theme"] | null) ?? settings.theme;
   if (q.get("voice") === "full") settings.voice.listeningStyle = "full";
@@ -98,7 +101,7 @@ async function mockInstallUpdate(): Promise<string> {
   report("verifying", 100 * 1_048_576);
   await delay();
   report("opening", 100 * 1_048_576);
-  return "Installing Sidekick_0.2.0_x64-setup.exe";
+  return "Installing Duskie_0.2.0_x64-setup.exe";
 }
 
 const CUE_BY_STATE: Partial<Record<MascotState, Cue>> = {
@@ -120,7 +123,7 @@ function go(state: MascotState) {
   mascot = state;
   epoch += 1;
   emit("mascot://state", { previous, state, cue: CUE_BY_STATE[state] ?? null });
-  if (state === "success") later(1500, () => go("idle"));
+  if (state === "success") later(4000, () => go("idle"));
   if (state === "error") later(4000, () => go("idle"));
 }
 
@@ -218,8 +221,8 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
       tools: true,
     },
   ],
-  report_save: () => "C:\\Users\\you\\Downloads\\Sidekick report 2026-10-08 0930.txt",
-  diagnostics: () => "Sidekick 0.1.0 (browser mock)\nWindows 11 Pro 24H2\nModels in order: local, claude_code",
+  report_save: () => "C:\\Users\\you\\Downloads\\Duskie report 2026-10-08 0930.txt",
+  diagnostics: () => "Duskie 0.1.0 (browser mock)\nWindows 11 Pro 24H2\nModels in order: local, claude_code",
   crash_pending: () => (previewFlag("crash") ? "2026-10-07T09:12:00Z panicked at src/voice.rs:120:9" : null),
   crash_dismiss: () => undefined,
   settings_get: () => settings,
@@ -354,131 +357,6 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   routines_forget: () => 12,
   routines_remove: () => 1,
   ai_open_link: (a) => `Opened ${String(a.target)}`,
-  agent_tune: () => null,
-  agent_set_mode: () => null,
-  agent_control: () => null,
-  agent_project: () => "C:/code/sidekick",
-  agent_reviews: () => [],
-  agent_review_decide: () => null,
-  agent_finish: () => "Merged wt/store-tests back",
-  cursor_chats: () => [
-    {
-      id: "c1",
-      title: "Tidy checkout form",
-      path: "C:/code/shop",
-      project: "shop",
-      updatedAt: Date.now() - 120_000,
-      status: "working",
-      lastReply: "Moved validation into one hook and kept the error text as it was.",
-    },
-  ],
-  cursor_open: () => null,
-  agents_status: () => ({
-    claudeCode: true,
-    codex: true,
-    copilot: true,
-    cursor: false,
-    handoff: "Claude Code",
-    list: [
-      { id: "claude_code", name: "Claude Code", installed: true, signedIn: true, limited: false, fix: null },
-      { id: "codex", name: "Codex", installed: true, signedIn: false, limited: false, fix: "codex login" },
-      { id: "copilot", name: "GitHub Copilot", installed: true, signedIn: null, limited: false, fix: null },
-      {
-        id: "cursor",
-        name: "Cursor",
-        installed: false,
-        signedIn: null,
-        limited: false,
-        fix: "Install the Cursor CLI from cursor.com/cli",
-      },
-      { id: "local", name: "Local", installed: true, signedIn: true, limited: false, fix: null, local: true },
-    ],
-  }),
-  repos_overview: () => ({
-    via: "gh",
-    repos: [
-      {
-        name: "shop",
-        path: "C:/code/shop",
-        slug: "acme/shop",
-        branch: "fix-login",
-        ahead: 1,
-        behind: 3,
-        changed: 2,
-        ci: "fail",
-        reviews: 1,
-        prs: [
-          {
-            number: 42,
-            title: "Fix login redirect",
-            url: "https://github.com/acme/shop/pull/42",
-            branch: "fix-login",
-            mine: true,
-            ci: "fail",
-            failing: ["test (windows)", "https://github.com/acme/shop/actions/runs/1"],
-            reviewRequested: false,
-          },
-          {
-            number: 40,
-            title: "Cart totals in cents",
-            url: "https://github.com/acme/shop/pull/40",
-            branch: "cents",
-            mine: false,
-            ci: "pass",
-            failing: null,
-            reviewRequested: true,
-          },
-        ],
-      },
-      {
-        name: "site",
-        path: "C:/code/site",
-        slug: "acme/site",
-        branch: "main",
-        ahead: 0,
-        behind: 0,
-        changed: 0,
-        ci: "none",
-        reviews: 0,
-        prs: [],
-      },
-    ],
-  }),
-  repo_pull: () => "Pulled 3 commits",
-  repo_open: () => null,
-  merge_state: () => ({
-    branch: "feat/finish",
-    main: "main",
-    stashed: true,
-    files: [
-      {
-        file: "apps/desktop/src/lib/store.ts",
-        spots: 2,
-        mine: 'const last = turns.findLast((t) => t.role === "user");\nconst localOnly = last?.localOnly ?? settings.ai.localOnly;',
-        theirs: "const meta = await api.chatMeta(id);\nconst localOnly = meta.localOnly;",
-      },
-      {
-        file: "crates/core/src/settings.rs",
-        spots: 1,
-        mine: "pub local_only: bool,",
-        theirs: "pub git_watch: GitWatch,",
-      },
-      {
-        file: "apps/desktop/src/components/settings/AiTab.tsx",
-        spots: 3,
-        mine: 'title="Privacy"\nhint="Chats on this PC only use Ollama."',
-        theirs: 'title="Repos"\nhint="Where clones go and how often to check."',
-      },
-    ],
-  }),
-  merge_keep: () => null,
-  merge_end: (a) => ({
-    ok: true,
-    message: a.finish ? "Merged main, your changes are back" : "Back exactly as before the update",
-    path: null,
-    auto: false,
-    undoId: a.finish ? 7 : null,
-  }),
   codex_add_notify: () => "C:\\Users\\you\\.codex\\config.toml.sidekick-backup-20261002",
   codex_add_mcp: () => null,
   guide_keys: () => null,
@@ -501,6 +379,53 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   },
   recipe_run: () => "Running",
   know_how_clear: () => null,
+  attention_lessons: () =>
+    Object.entries(settings.notifications.lessons.entries).map(([key, l]) => ({
+      key,
+      shift: Math.max(-45, Math.min(20, Math.round(l.acted * 6 - l.showLess * 14))),
+      updated: l.updated,
+    })),
+  attention_acted: () => null,
+  attention_show_less: () => null,
+  attention_reset: (args) => {
+    const entries = { ...settings.notifications.lessons.entries };
+    const scope = String(args.scope);
+    for (const k of Object.keys(entries)) {
+      if (scope === "all" || k === scope || (scope.startsWith("group:") && k.startsWith(scope.slice(6))))
+        delete entries[k];
+    }
+    settings = { ...settings, notifications: { ...settings.notifications, lessons: { entries } } };
+    return null;
+  },
+  mail_status: () => mailStatus,
+  mail_connect: () => {
+    mailStatus = {
+      state: "connected",
+      configured: true,
+      lastOk: Math.floor(Date.now() / 1000),
+      error: null,
+      provider: "gmail",
+    };
+    return mailStatus;
+  },
+  mail_connect_imap: () => {
+    mailStatus = {
+      state: "connected",
+      configured: true,
+      lastOk: Math.floor(Date.now() / 1000),
+      error: null,
+      provider: "imap",
+    };
+    return mailStatus;
+  },
+  mail_disconnect: () => {
+    mailStatus = { state: "disconnected", configured: true, lastOk: null, error: null, provider: null };
+    return mailStatus;
+  },
+  attention_set_profile: (args) => {
+    settings = { ...settings, notifications: { ...settings.notifications, profile: args.profile as never } };
+    return null;
+  },
   notifications_set_level: (args) => {
     const from = String(args.from);
     const level = String(args.level);
@@ -588,7 +513,7 @@ function mockChat(a: Record<string, unknown>) {
   const answer: string = formatted
     ? "Here is the plan for **Friday**:\n\n1. Send the invoice to **Ali** by 10:00\n2. Review the *Upwork* proposal\n3. Book the dentist\n\nCosts so far:\n\n| Item | Amount |\n| --- | --- |\n| Hosting | **$24** |\n| Domain | $12 |\n\n- Invoice is in [invoice-sept.pdf](C:\\Users\\you\\Downloads\\invoice-sept.pdf)\n- Notes are in [Projects](C:\\Users\\you\\Projects\\)\nOPTION: Draft the email to Ali"
     : /sidekick/i.test(last)
-      ? "Found it: [Sidekick's app folder](/C:/Users/you/AppData/Roaming/app.sidekick.desktop), changed today. Its settings are in [settings.json](C:\\Users\\you\\AppData\\Roaming\\app.sidekick.desktop\\settings.json).\nOPTION: Open the folder\nOPTION: Show settings.json"
+      ? "Found it: [Duskie's app folder](/C:/Users/you/AppData/Roaming/app.duskie.desktop), changed today. Its settings are in [settings.json](C:\\Users\\you\\AppData\\Roaming\\app.duskie.desktop\\settings.json).\nOPTION: Open the folder\nOPTION: Show settings.json"
       : `Found invoice-sept.pdf in Downloads, from Ali on Tuesday (preview, you asked "${last}").\nOPTION: Open invoice-sept.pdf\nOPTION: Show the folder\nOPTION: Find other invoices`;
   // Formatted answers arrive in bursts, like Claude Code's whole sentences.
   const words = formatted ? (answer.match(/[\s\S]{1,90}/g) ?? [answer]) : answer.split(/(?<=\s)/);
@@ -640,7 +565,9 @@ function mockChat(a: Record<string, unknown>) {
       "Zip it as Invoices-October.zip",
     ];
     for (const [n, label] of plan.entries()) {
-      later(1000 + n * 60, () => emit("ai://proposal", { chatId: id, id: `p-${id}-${n}`, label, step: true }));
+      later(1000 + n * 60, () =>
+        emit("ai://proposal", { chatId: id, id: `p-${id}-${n}`, label, step: true, undoable: n % 2 === 0 }),
+      );
     }
   } else {
     later(1200, () => emit("ai://proposal", { chatId: id, id: `p-${id}`, label: "Move invoice-sept.pdf to Invoices" }));
@@ -664,136 +591,6 @@ commands.timing_record = (a) => {
 };
 commands.timings_recent = () => [];
 
-// Agent sessions: a short simulated run with a plan, steps, one question
-// and two changed files to review.
-let mockChanges = [
-  {
-    path: "src/api/client.ts",
-    status: "modified",
-    added: 9,
-    removed: 2,
-    hunks: [
-      {
-        header: "@@ -12,6 +12,13 @@ export async function get(url: string) {",
-        lines: [
-          " export async function get(url: string) {",
-          "-  const res = await fetch(url);",
-          "-  return res.json();",
-          "+  for (let attempt = 0; attempt < 3; attempt++) {",
-          "+    const res = await fetch(url);",
-          "+    if (res.ok) return res.json();",
-          "+    await sleep(250 * 2 ** attempt);",
-          "+  }",
-          "+  throw new Error('GET failed: ' + url);",
-          " }",
-        ],
-      },
-    ],
-  },
-  {
-    path: "src/api/client.test.ts",
-    status: "added",
-    added: 3,
-    removed: 0,
-    hunks: [
-      {
-        header: "@@ -0,0 +1,3 @@",
-        lines: ["+test('retries', async () => {", "+  expect(await get('/flaky')).toEqual({ ok: true });", "+});"],
-      },
-    ],
-  },
-];
-commands.agent_start = (a) => {
-  const id = `s${Date.now()}`;
-  const ev = (kind: string, data: Record<string, unknown> = {}) =>
-    emit("agent://event", { session: id, kind, ...data });
-  const at = (ms: number, f: () => void) => setTimeout(f, ms);
-  at(300, () =>
-    ev("plan", {
-      items: [
-        { text: "Read the API client", status: "in_progress" },
-        { text: "Add retries with backoff", status: "pending" },
-        { text: "Run the tests", status: "pending" },
-      ],
-    }),
-  );
-  at(600, () => ev("step", { id: "t1", tool: "Read", label: "Read client.ts", detail: "", state: "running" }));
-  at(1100, () => ev("step", { id: "t1", state: "done" }));
-  at(1300, () => ev("text", { text: "The client calls fetch once. I'll add three tries with a growing wait." }));
-  at(1700, () => ev("step", { id: "t2", tool: "Edit", label: "Edit client.ts", detail: "", state: "running" }));
-  at(2200, () => {
-    ev("step", { id: "t2", state: "done" });
-    ev("plan", {
-      items: [
-        { text: "Read the API client", status: "completed" },
-        { text: "Add retries with backoff", status: "completed" },
-        { text: "Run the tests", status: "in_progress" },
-      ],
-    });
-  });
-  at(2500, () => ev("ask", { question: `q${id}`, label: "Run a command", detail: "pnpm test src/api" }));
-  pendingAgentAnswer = () => {
-    ev("answered", { question: `q${id}` });
-    ev("step", { id: "t3", tool: "Bash", label: "Run a command", detail: "pnpm test src/api", state: "running" });
-    at(900, () => {
-      ev("step", {
-        id: "t3",
-        state: "done",
-        output: "> vitest run src/api\n\n ✓ client.test.ts (1)\n\n Test Files  1 passed (1)\n      Tests  1 passed (1)",
-      });
-      ev("usage", { used: 46000, window: 200000 });
-      ev("text", { text: "\n\nDone. Requests retry up to three times, and a new test covers it." });
-      ev("turn", { error: null });
-    });
-  };
-  return {
-    id,
-    agent: a.agent === "codex" ? "Codex" : "Claude Code",
-    project:
-      String(a.path ?? "")
-        .split(/[\\/]/)
-        .pop() ?? "project",
-    branch: "main",
-    reviewable: true,
-  };
-};
-let pendingAgentAnswer: (() => void) | null = null;
-commands.agent_handoff = () =>
-  (commands.agent_start as (a: Record<string, unknown>) => unknown)({ agent: "claude_code", path: "handoff" });
-commands.agent_answer = () => {
-  pendingAgentAnswer?.();
-  pendingAgentAnswer = null;
-};
-commands.agent_send = () => undefined;
-commands.agent_set_mode = () => undefined;
-commands.agent_control = () => undefined;
-commands.agent_project = () => "C:/code/sidekick";
-commands.agent_reviews = () => [];
-commands.agent_review_decide = () => undefined;
-commands.agent_stop = () => undefined;
-commands.agent_close = () => undefined;
-commands.agent_terminal = () => undefined;
-commands.agent_resume = () => undefined;
-commands.agent_memory = () => 312 * 1024 * 1024;
-commands.agent_open_editor = () => undefined;
-commands.agent_rewind_preview = () => 1;
-commands.agent_rewind = () => 1;
-commands.agent_files = (a) =>
-  [
-    "apps/desktop/src-tauri/src/island.rs",
-    "apps/desktop/src-tauri/src/island_tests.rs",
-    "apps/desktop/src/components/Island.tsx",
-  ].filter((f) => f.toLowerCase().includes(String(a.query ?? "").toLowerCase()));
-commands.agent_commands = () => [
-  { name: "/compact", description: "Summarize the chat to free context", group: "Session" },
-  { name: "/clear", description: "Start fresh in the same project", group: "Session" },
-  { name: "/rewind", description: "Go back to an earlier message, code included", group: "Session" },
-  { name: "/release", description: "Cut a release (.claude/commands/release.md)", group: "This project" },
-];
-commands.agent_changes = () => structuredClone(mockChanges);
-commands.agent_undo = (a) => {
-  mockChanges = a.path ? mockChanges.filter((f) => f.path !== a.path) : [];
-};
 let welcomeDeferred = false;
 commands.ask_close = () => {
   if (!settings.onboarded && !welcomeDeferred) {
@@ -867,7 +664,7 @@ const voiceStatus = () => ({
   ],
   missingBytes: settings.voice.enabled ? 0 : 203_669_641,
   downloading: false,
-  listening: settings.voice.enabled,
+  listening: settings.voice.enabled && settings.voice.wakeWord,
   error: null,
   voices: [
     { id: "f5", label: "Female 5 (warm)" },
@@ -1062,10 +859,6 @@ commands.composio_connect = (a) => {
 };
 const folder = (path: string, label: string, repos = 0) => ({ path, label, repos });
 commands.setup_detect = () => ({
-  codeFolders: [
-    folder("C:\\Users\\you\\code", "code", 12),
-    folder("\\\\wsl.localhost\\Ubuntu-22.04\\home\\you\\projects", "projects (WSL Ubuntu-22.04)", 5),
-  ],
   searchFolders: [
     folder("C:\\Users\\you\\Documents", "Documents"),
     folder("C:\\Users\\you\\Desktop", "Desktop"),
@@ -1081,11 +874,21 @@ commands.setup_detect = () => ({
   browsers: ["Chrome", "Edge", "Zen"],
   installable: [],
 });
-commands.setup_apply = () => {
-  return ["Picked 2 code folders", "Added Claude Code hooks", "Installing the search model"];
+commands.setup_apply = (a) => {
+  const plan = a.plan as { searchFolders: string[]; claudeHooks: boolean };
+  if (plan.claudeHooks) {
+    saveSettings({ ...settings, sensors: { ...settings.sensors, claude_code: true } });
+  }
+  if (plan.searchFolders.length) saveSettings({ ...settings, indexFolders: plan.searchFolders });
+  return [];
 };
 commands.claude_add_hooks = () => "C:/Users/you/.claude/settings.json.sidekick-backup-20261002-101500";
 commands.claude_add_mcp = () => undefined;
+// Accepts any command with a name; the real check also looks for it on PATH.
+commands.mcp_validate_stdio = (a) => {
+  const spec = a.spec as { command?: string } | undefined;
+  if (!spec?.command?.trim()) throw new Error("Enter a command to run.");
+};
 const browsersSeen = new Set<string>(["chrome"]);
 commands.browsers_status = () => [
   { id: "chrome", name: "Chrome", connected: browsersSeen.has("chrome") },
@@ -1095,13 +898,13 @@ commands.browsers_status = () => [
 commands.extension_install = (a) => {
   later(4000, () => browsersSeen.add(a.browser as string));
   return {
-    copied: "C:\\Users\\you\\AppData\\Local\\app.sidekick.desktop\\extension",
+    copied: "C:\\Users\\you\\AppData\\Local\\app.duskie.desktop\\extension",
     page: "chrome://extensions/",
     steps: [
       "If the extensions page is not showing, paste its address into the address bar and press Enter (it is copied).",
       "Turn on Developer mode (top right), then click Load unpacked.",
       "Copy folder path below (or its Alt key), paste it into the folder box and press Enter, then Select Folder.",
-      "Press Allow on Sidekick's island when it asks.",
+      "Press Allow on Duskie's island when it asks.",
     ],
   };
 };
@@ -1159,29 +962,8 @@ commands.chat_save = (a) => {
 commands.chat_delete = (a) => {
   chats.delete(a.id as string);
 };
-commands.ai_handoff = () => "C:/Users/you/AppData/Local/Sidekick/ai/handoff";
-commands.backup_export = () => "C:/Users/you/Documents/Sidekick backup.json";
+commands.backup_export = () => "C:/Users/you/Documents/Duskie backup.json";
 commands.backup_import = () => "Restored settings and 2 skills";
-commands.project_pick_folder = () => {
-  if (previewFlag("foldercancel")) return null;
-  if (previewFlag("folderfail")) throw new Error("Could not save chosen folder");
-  const path = "C:\\Users\\you\\Documents\\Other project";
-  saveSettings({
-    ...settings,
-    codeFolders: [...new Set([...settings.codeFolders, path])],
-    savedProjects: [...new Set([...settings.savedProjects, path])],
-  });
-  return path;
-};
-commands.projects_list = () => [
-  ...settings.savedProjects.map((path) => ({ name: path.split(/[\\/]/).at(-1) ?? path, path })),
-  ...(previewFlag("noprojects")
-    ? []
-    : [
-        { name: "sidekick", path: "C:/Users/you/code/sidekick" },
-        { name: "falconxoft-api", path: "C:/Users/you/code/falconxoft-api" },
-      ]),
-];
 commands.editors_list = () => ({
   editors: [
     { id: "cursor", name: "Cursor", minutes: 840 },
@@ -1216,7 +998,6 @@ commands.file_open = (a) => {
   if (/\.(tsx?|jsx?|rs)$/i.test(path)) return { opened: false };
   return { opened: true };
 };
-commands.project_launch = () => "Opened sidekick in VS Code and a terminal";
 commands.search_status = () => ({ items: 1240, embedded: 1240, embedError: null });
 commands.calendar_today = () => ({
   meetings: connected.has("googlecalendar")
@@ -1239,6 +1020,7 @@ commands.voice_download = () => {
   tick();
 };
 commands.voice_cancel_download = () => undefined;
+commands.voice_typing = () => undefined;
 commands.voice_listen = () => {
   const words = ["What", "What time", "What time is it", "What time is it in London?"];
   for (const [i, w] of words.entries()) {
@@ -1252,11 +1034,11 @@ commands.voice_stop = () => {
 };
 // The welcome line as Rust would report it while it is spoken.
 const WELCOME_LINES = [
-  "Hey — I'm Sidekick. I live up here with you on this PC. I notice things, I help when you want, and I stay put: nothing leaves this machine, and I wait for your okay.",
+  "Hey — I'm Duskie. I live up here with you on this PC. I notice things, I help when you want, and I stay put: nothing leaves this machine, and I wait for your okay.",
   "First, how I think. If you want everything to stay on this PC, you can run a local model — only if your machine is up for it. Or use Claude Code or Codex with the plan you already have. You can use any of them, or all three, and set the order I try.",
   "Now, your world. Connect your calendar, your mail and the tools you use, and I'll start noticing what matters.",
   "A few small helpers make me sharper. Install the ones you want, and I'll wait while they finish.",
-  "Welcome aboard. Say Hey Sidekick whenever you need me. Do Not Disturb is on so Windows stays quiet and alerts show once up here. Launch on login is already on, so I'm here when you sit down.",
+  "Welcome aboard. Open Ask whenever you need me. Use the mic button to speak, or turn on the wake word below.",
 ];
 let welcome: WelcomeSpeech = {
   step: 0,
@@ -1274,10 +1056,12 @@ function speakWelcome(step = 0) {
   for (const t of speechTimers) clearTimeout(t);
   speechTimers = [];
   const line = WELCOME_LINES[step] ?? WELCOME_LINES[0];
+  const spoken = settings.voice.speakAnswers;
+  welcome = { ...welcome, step, script: line, pieces: [], endsAt: null, silent: !spoken, pending: spoken };
+  emit("voice://welcome", welcome);
+  if (!spoken) return;
   const sentences = line.match(/[^.!?]+[.!?]/g) ?? [line];
   let at = Date.now() + (step === 0 ? 3000 : 400);
-  welcome = { ...welcome, step, script: line, pieces: [], endsAt: null, pending: true };
-  emit("voice://welcome", welcome);
   sentences.forEach((raw, i) => {
     const text = raw.trim();
     const ms = text.split(/\s+/).length * 330;
@@ -1382,7 +1166,6 @@ commands.suggestion_rates = () => [
   { skill: "files.screenshot", taken: 12, dismissed: 3 },
   { skill: "dev.port-in-use", taken: 2, dismissed: 7 },
 ];
-commands.agent_usual = () => null;
 commands.learned_list = () => [
   {
     kind: "choice",
@@ -1434,4 +1217,23 @@ export const mock = {
 // Exposed for console debugging in the browser preview.
 if (typeof window !== "undefined") {
   (window as unknown as { sidekickMock: unknown }).sidekickMock = { go, cues: CUES, invoke: mock.invoke, emit };
+}
+
+// Preview only (browser mock, never in the app): lets the parity script put
+// the island in any state.
+if (typeof window !== "undefined") {
+  Object.assign(window, {
+    __mockEmit: emit,
+    __mockGo: go,
+    __mockCall: (name: string, args: Record<string, unknown> = {}) => commands[name]?.(args),
+    __mockWork: async (label: string) => {
+      const { beginActivity } = await import("./activities");
+      beginActivity(label);
+      go("working");
+    },
+    __mockSuggest: (s: Suggestion) => {
+      suggestion = s;
+      emit("suggestion://new", s);
+    },
+  });
 }

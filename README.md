@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/icon.png" width="140" alt="Sidekick icon">
+  <img src="assets/icon.png" width="140" alt="Duskie icon">
 </p>
 
-<h1 align="center">Sidekick</h1>
+<h1 align="center">Duskie</h1>
 
 <p align="center">
   A proactive desktop companion for Windows.<br>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tmalik258/sidekick/releases/latest"><b>Download</b></a> ·
+  <a href="https://github.com/tmalik258/duskie/releases/latest"><b>Download</b></a> ·
   <a href="docs/setup.md">Setup</a> ·
   <a href="docs/privacy.md">Privacy</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
@@ -18,45 +18,45 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tmalik258/sidekick/actions/workflows/ci.yml"><img src="https://github.com/tmalik258/sidekick/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/tmalik258/duskie/actions/workflows/ci.yml"><img src="https://github.com/tmalik258/duskie/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4" alt="Windows 10 and 11">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
 </p>
 
 ## What it is
 
-Sidekick lives in a small island at the top of your screen, with a friendly orb for a face. It watches for moments where it can help (a download finishing, a dev server starting, an error on the clipboard, a meeting about to begin) and offers the next useful action. Safe actions can run on their own; everything else waits for one click, and anything destructive always asks.
+Duskie lives in a small island at the top of your screen, with a friendly orb for a face. It watches for moments where it can help (a download finishing, a dev server starting, an error on the clipboard, a meeting about to begin) and offers the next useful action. Safe actions can run on their own; everything else waits for one click, and anything destructive always asks.
 
 - **Local-first.** Events, history and settings stay on your PC. AI and online services are only used for what you turn on.
 - **Works without AI.** Rules handle the everyday moments. Add Claude Code, the Anthropic API, Codex or a local model through Ollama for answers, drafts and multi-step tasks.
 - **Yours to shape.** Switch skills on, off or to automatic, record your own shortcuts, and write your own skills in YAML.
 
-## What's new in v0.2.2
+## What's new in v0.3.0
 
-Released October 14, 2026. See the [full changelog](CHANGELOG.md#022---2026-10-14) for everything since v0.2.1.
+- **Ask is the main workspace.** Open it with Ctrl+Space for chat, quick commands, app and file search, and clipboard history. Open History or Settings from the same island.
+- **A larger mascot that animates at idle.** The face uses less rendering work and shows a still silhouette if graphics rendering is interrupted. The live face returns when rendering recovers.
+- **Lighter defaults.** Use push-to-talk from Ask. Wake-word listening, background AI ranking, and external coding alerts can be enabled separately.
+- **Fewer background jobs.** This release removes the managed Agents board, Repos tab, and automatic repository monitoring. Existing session files and worktrees are kept.
 
-- **Atelier:** new default theme and island colour; other looks stay in Appearance.
-- **Focus mode:** timed Do Not Disturb from the island, shortcut or voice; suggestions wait until you are done.
-- **Voice settings:** wake word, speak answers, interrupt, conversation, word fixes, voice and speed in Settings > AI.
-- **Ask polish:** multi-select choices with Confirm, clearer Codex plans, and shortcuts you can turn Off without losing the combo.
+See the [full changelog](CHANGELOG.md#030---2026-12-02).
 
 ## Install
 
-1. Download the latest installer from [Releases](https://github.com/tmalik258/sidekick/releases/latest):
-   - `Sidekick_x.y.z_x64-setup.exe` for most people.
-   - `Sidekick_x.y.z_x64_en-US.msi` for managed or scripted installs.
-2. Run it. Sidekick starts in the island at the top of the screen and walks you through setup.
+1. Download the latest installer from [Releases](https://github.com/tmalik258/duskie/releases/latest):
+   - `Duskie_x.y.z_x64-setup.exe` for most people.
+   - `Duskie_x.y.z_x64_en-US.msi` for managed or scripted installs.
+2. Run it. Duskie starts in the island at the top of the screen and walks you through setup.
 
-Sidekick runs on Windows 10 and 11 (64-bit). The installer sets up the WebView2 runtime if it is missing.
+Duskie runs on Windows 10 and 11 (64-bit). The installer sets up the WebView2 runtime if it is missing.
 
 ### "Windows protected your PC"
 
-The installers are not code signed yet, so Microsoft Defender SmartScreen may stop the first run with a blue "Windows protected your PC" window. To continue, click **More info**, check that the file name is the Sidekick installer you downloaded, then click **Run anyway**. This warning fades as more people install a release, and goes away once releases are signed.
+The installers are not code signed yet, so Microsoft Defender SmartScreen may stop the first run with a blue "Windows protected your PC" window. To continue, click **More info**, check that the file name is the Duskie installer you downloaded, then click **Run anyway**. This warning fades as more people install a release, and goes away once releases are signed.
 
 To check the download first, compare its hash with `SHA256SUMS.txt` from the same release:
 
 ```powershell
-Get-FileHash .\Sidekick_x.y.z_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Duskie_x.y.z_x64-setup.exe -Algorithm SHA256
 ```
 
 Updates come to the island on their own (Settings > Home > Tell me about new versions) and are checked against `SHA256SUMS.txt` before they run. See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
@@ -72,45 +72,45 @@ Updates come to the island on their own (Settings > Home > Tell me about new ver
 - **Your own skills**: drop YAML files into the folder shown in Settings > Found on this PC (format in `skills/README.md`).
 - **Press Ctrl+Space** (or the search button on the island) and the island becomes Ask mode: type a command or ask anything, and the answer streams right there. Attach the app you were in or your clipboard with the chips; "This PC only" keeps the chat on a local model. Esc or a click elsewhere folds it back; the conversation stays for next time.
 - **Copy an error or stack trace.** The island offers Explain and fix, which asks AI with the error attached.
-- **Claude Code sessions**: add the hook from Settings > AI and the island tells you when a session finishes or is waiting for you.
-- **Undo**: files Sidekick creates (conversions, extracted folders) can be sent to the Recycle Bin from the island or Settings > History for 24 hours.
+- **Coding tool alerts**: add the hooks in Settings > AI to opt in. Duskie can tell you when Claude Code or Codex finishes, or when Claude Code needs your input.
+- **Undo**: files Duskie creates (conversions, extracted folders) can be sent to the Recycle Bin from the island or Settings > History for 24 hours.
 - **Low disk or memory**: the island warns once and offers Storage settings or Task Manager.
 - **Step away** for 5 minutes and suggestions wait for you instead of expiring unseen.
-- **Browser**: press Install next to your browser in Settings > Connections; Sidekick opens the extensions page with the folder path copied, and the extension pairs on its own. Too many tabs offer cleanup, Upwork jobs offer a proposal draft.
+- **Browser**: press Install next to your browser in Settings > Connections; Duskie opens the extensions page with the folder path copied, and the extension pairs on its own. Too many tabs offer cleanup, Upwork jobs offer a proposal draft.
 - **Screenshots** (Win+PrtScn): Copy, Copy text (with Tesseract), Show in folder.
-- **Search my stuff**: type in Ask mode and pick Search. Pick folders under Settings > Privacy and data. With Ollama running, `ollama pull nomic-embed-text` adds search by meaning (embeddings stay on this PC).
-- **Claude Code can use Sidekick** through MCP: press Add for me in Settings > Connections.
-- **What's on my screen?**: pick it in Ask mode, or turn on the Screenshot chip to send one with your next question. Sidekick only captures when you ask.
-- **Voice**: on by default (Settings > AI > Voice; about 205 MB of speech models download once). Say "Hey Sidekick" and your question; the island shows your words as you speak and the answer is read aloud with Supertonic (10 voices to pick from in Settings > AI > Voice). Talking over an answer stops it, and after an answer you can reply without the wake word. Suggestions are read out too, and you can answer them by voice ("the first one", "not now"). There is a mic button in Ask mode for push to talk.
+- **Search my stuff**: type in Ask mode and pick Search. Choose folders under Settings > Privacy and data. For semantic search, enable **Search by meaning** there and install the `nomic-embed-text` model in Ollama.
+- **Claude Code can use Duskie** through MCP: press Add for me in Settings > Connections.
+- **What's on my screen?**: pick it in Ask mode, or turn on the Screenshot chip to send one with your next question. Duskie only captures when you ask.
+- **Voice**: use the mic button in Ask or the Talk shortcut for push-to-talk. Turn on the wake word or spoken replies in Settings > AI > Voice. Speech models are prepared when you use voice.
 - **Settings** open inside the island (tray, the island's Settings button, or "Open settings" in Ask mode).
 - **Meetings**: connect Composio in Settings > Connections, then Google Calendar or Outlook. A few minutes before a meeting the island offers Join call and Prep with AI; afterwards it offers to draft the follow-up from your Fathom notes (connect Fathom too). Suggestions wait quietly while you are in a meeting.
-- **Morning brief**: the first time you sit down each day, one card with yesterday's time, repos with unsaved work and PRs waiting on you (if the GitHub CLI `gh` is signed in). Plan my day hands it to your AI.
-- **End of day**: a time summary to paste into your standup, and repos with unsaved work.
+- **Morning brief**: the first time you sit down each day, one card with yesterday’s time and your upcoming meetings. Plan my day hands it to your AI.
+- **End of day**: a time summary to paste into your standup.
 - **Learns**: three Not nows in a row quiet a skill for a while; **Always do this** on a suggestion makes it automatic (see Settings > Skills > Automations). Low-priority suggestions are saved for later instead of popping up; a small number on the island shows how many.
 - **Shortcuts** for Talk, Accept, Not now, Ask about the screen, Clipboard history, Pause and Settings. Record your own in Settings > Home > Shortcuts.
 
 ## Setup
 
-Sidekick works on its own after install. The first-run welcome looks around (code folders, documents, Ollama models, Claude Code) and **Set it all up** applies what you tick. **Settings > Home > Setup** shows what is left, with the exact command for anything missing. The full checklist is in [docs/setup.md](docs/setup.md). The short version for AI:
+Duskie works on its own after install. The first-run welcome looks around (documents, Ollama models, Claude Code) and **Set it all up** applies what you tick. **Settings > Home > Setup** shows what is left, with the exact command for anything missing. The full checklist is in [docs/setup.md](docs/setup.md). The short version for AI:
 
 ```powershell
 # Claude Code: answers come from your own Claude subscription
 irm https://claude.ai/install.ps1 | iex
 claude   # sign in once
 
-# Local model through Ollama (stays on this PC; also ranks suggestions)
+# Local model through Ollama (stays on this PC)
 winget install Ollama.Ollama
-ollama pull qwen3:4b   # Sidekick picks qwen3:8b (8 GB+), 4b (6 GB+), or qwen2.5:3b-instruct-q4_K_M (4 GB)
+ollama pull qwen3:4b   # Duskie picks qwen3:8b (8 GB+), 4b (6 GB+), or qwen2.5:3b-instruct-q4_K_M (4 GB)
 
 # Or the Anthropic API
 setx ANTHROPIC_API_KEY "your-key"
 ```
 
-SemIf (optional) can rank suggestions from WSL. Install it there, then set its command in Settings > AI, for example `wsl.exe -d Ubuntu-22.04 -- /home/you/semif/.venv/bin/semif-score`.
+SemIf (optional) can rank suggestions from WSL. Install it there, then enable background ranking in Settings > AI > Ranking and set its command, for example `wsl.exe -d Ubuntu-22.04 -- /home/you/semif/.venv/bin/semif-score`.
 
 ## Privacy
 
-Sidekick runs on your PC and keeps its data there. Passwords and API keys you copy are never stored, password managers are ignored from the start, and you can exclude any app or site. Screenshots are only taken when you ask. Details in [docs/privacy.md](docs/privacy.md).
+Duskie runs on your PC and keeps its data there. Passwords and API keys you copy are never stored, password managers are ignored from the start, and you can exclude any app or site. Screenshots are only taken when you ask. Details in [docs/privacy.md](docs/privacy.md).
 
 ## Development
 
@@ -124,26 +124,26 @@ Sidekick runs on your PC and keeps its data there. Passwords and API keys you co
 
 ```powershell
 pnpm install
-pnpm dev          # Next.js + Tauri ("Sidekick Dev"), debug Rust build
-pnpm dev:fresh    # wipe Sidekick Dev data, then `pnpm dev` (first-run welcome again)
+pnpm dev          # Next.js + Tauri ("Duskie Dev"), debug Rust build
+pnpm dev:fresh    # wipe Duskie Dev data, then `pnpm dev` (first-run welcome again)
 ```
 
 `pnpm dev` uses [`apps/desktop/src-tauri/tauri.dev.conf.json`](apps/desktop/src-tauri/tauri.dev.conf.json) so the debug app is a separate product from the installed one:
 
 | | Production (`pnpm build` / installer) | Dev (`pnpm dev`) |
 | --- | --- | --- |
-| Product name | Sidekick | Sidekick Dev |
-| Identifier | `app.sidekick.desktop` | `app.sidekick.desktop.dev` |
-| Settings, DB, skills | `%APPDATA%\app.sidekick.desktop\` | `%APPDATA%\app.sidekick.desktop.dev\` |
-| Extension, local AI files | `%LOCALAPPDATA%\app.sidekick.desktop\` | `%LOCALAPPDATA%\app.sidekick.desktop.dev\` |
-| Credential Manager service | Sidekick | Sidekick Dev |
+| Product name | Duskie | Duskie Dev |
+| Identifier | `app.duskie.desktop` | `app.duskie.desktop.dev` |
+| Settings, DB, skills | `%APPDATA%\app.duskie.desktop\` | `%APPDATA%\app.duskie.desktop.dev\` |
+| Extension, local AI files | `%LOCALAPPDATA%\app.duskie.desktop\` | `%LOCALAPPDATA%\app.duskie.desktop.dev\` |
+| Credential Manager service | Duskie | Duskie Dev |
 
-You can run both at once. `pnpm dev:fresh` only deletes the **dev** folders and Sidekick Dev secrets; it refuses to touch production. Work log (`Documents\Sidekick\worklog.md`) stays shared.
+You can run both at once. `pnpm dev:fresh` only deletes the **dev** folders and Duskie Dev secrets; it refuses to touch production. Work log (`Documents\Duskie\worklog.md`) stays shared.
 
 Preview only the UI in a browser, with a mock core instead of Rust:
 
 ```powershell
-pnpm web          # then open http://localhost:3002/island/ or /settings/
+pnpm web          # then open http://localhost:3002/island/ and use the island's Settings button
 ```
 
 In the browser preview, `window.sidekickMock.go("success")` switches mascot states from the console.
@@ -193,7 +193,7 @@ crates/sensors/          downloads, ports, clipboard, window, Claude Code hooks,
 crates/skills/           YAML skill engine
 crates/actions/          built-in actions and detection of installed browsers and tools
 crates/ai/               AI providers (Claude Code, Codex, local, Anthropic API), router, SemIf decisions
-crates/voice/            Hey Sidekick wake word, live speech to text, Supertonic speech
+crates/voice/            Hey Duskie wake word, live speech to text, Supertonic speech
 skills/                  built-in skills
 assets/                  app icon and social preview
 ```

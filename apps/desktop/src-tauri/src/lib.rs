@@ -1,6 +1,5 @@
 mod act;
 mod activity;
-mod agents;
 mod ai;
 mod ask;
 mod ask_tools;
@@ -8,12 +7,10 @@ mod brief;
 mod browser;
 mod chat_prune;
 mod claude_config;
-mod clone;
 mod codex_config;
 mod commands;
 mod composio;
 mod composio_api;
-mod cursor_chats;
 mod decide;
 #[cfg(test)]
 mod decisions_test;
@@ -30,15 +27,16 @@ mod files;
 mod find;
 mod focus;
 mod freeze;
-mod git_watch;
 mod github;
 mod health;
+mod imap;
 mod inbox;
 mod instant;
 mod island;
 mod layout;
 mod learn;
 mod learned;
+mod mail;
 mod mascot;
 mod mcp;
 mod mcp_oauth;
@@ -49,16 +47,14 @@ mod net;
 mod office;
 mod pipeline;
 mod privacy;
-mod projects;
 mod promises;
 mod quick;
 mod recipes;
-mod review;
+mod rename;
 mod routines;
 mod screen;
 mod search;
 mod secrets;
-mod sessions;
 mod setup;
 mod setup_progress;
 mod shortcuts;
@@ -78,13 +74,13 @@ use std::error::Error;
 use std::sync::{Arc, Mutex, RwLock};
 
 use chrono::Utc;
-use sidekick_actions::{Capabilities, Executor};
-use sidekick_core::{EventBus, MascotEvent, Settings, Storage};
-use sidekick_sensors::{
+use duskie_actions::{Capabilities, Executor};
+use duskie_core::{EventBus, MascotEvent, Settings, Storage};
+use duskie_sensors::{
     BrowserBridge, BrowserSensor, ClaudeCodeSensor, ClipboardSensor, DownloadsSensor, IdleSensor,
-    PortsSensor, ReposSensor, Sensor, SensorGate, SystemSensor, WindowSensor,
+    PortsSensor, Sensor, SensorGate, SystemSensor, WindowSensor,
 };
-use sidekick_skills::Engine;
+use duskie_skills::Engine;
 use tauri::{AppHandle, Manager};
 
 use crate::state::AppState;
@@ -102,6 +98,11 @@ fn log_panics(file: std::path::PathBuf) {
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
+    rename::move_data(
+        &context.config().identifier,
+        context.config().product_name.as_deref().unwrap_or("Duskie"),
+    );
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Err(err) = windows::open_settings(app) {
@@ -181,7 +182,6 @@ pub fn run() {
             commands::setup_apply,
             commands::claude_add_hooks,
             commands::claude_add_mcp,
-            commands::ai_handoff,
             commands::ai_run_proposal,
             commands::composio_import,
             commands::composio_sign_in,
@@ -189,7 +189,6 @@ pub fn run() {
             commands::composio_status,
             commands::composio_connect,
             commands::composio_use_key,
-            commands::agents_status,
             commands::ai_open_link,
             commands::codex_add_notify,
             commands::codex_add_mcp,
@@ -200,20 +199,34 @@ pub fn run() {
             commands::know_how_clear,
             commands::notifications_status,
             commands::notifications_set_level,
+            commands::attention_lessons,
+            commands::attention_acted,
+            commands::attention_show_less,
+            commands::attention_reset,
+            commands::attention_set_profile,
+            commands::mcp_validate_stdio,
+            commands::servers_save,
+            commands::servers_command,
+            commands::servers_confirm,
+            commands::servers_test,
+            commands::servers_allow_write,
+            commands::servers_remove,
+            commands::mail_status,
+            commands::mail_connect,
+            commands::mail_disconnect,
+            commands::mail_connect_imap,
             commands::dnd_get,
             commands::dnd_set,
             commands::setup_run,
             commands::backup_export,
             commands::backup_import,
-            commands::projects_list,
-            commands::project_pick_folder,
-            commands::project_launch,
             commands::clipboard_history,
             commands::clipboard_copy,
             commands::voice_status,
             commands::voice_download,
             commands::voice_cancel_download,
             commands::voice_listen,
+            commands::voice_typing,
             commands::voice_stop,
             commands::voice_test,
             commands::voice_welcome,
@@ -253,38 +266,6 @@ pub fn run() {
             commands::windows_settings_open,
             commands::pc_switch,
             commands::file_open,
-            commands::agent_start,
-            commands::agent_usual,
-            commands::agent_handoff,
-            commands::agent_send,
-            commands::agent_stop,
-            commands::agent_answer,
-            commands::agent_changes,
-            commands::agent_undo,
-            commands::agent_close,
-            commands::agent_terminal,
-            commands::agent_resume,
-            commands::agent_memory,
-            commands::agent_rewind_preview,
-            commands::agent_rewind,
-            commands::agent_files,
-            commands::agent_commands,
-            commands::agent_open_editor,
-            commands::agent_tune,
-            commands::agent_set_mode,
-            commands::agent_control,
-            commands::agent_project,
-            commands::agent_reviews,
-            commands::agent_review_decide,
-            commands::agent_finish,
-            commands::cursor_chats,
-            commands::cursor_open,
-            commands::repos_overview,
-            commands::repo_pull,
-            commands::merge_state,
-            commands::merge_keep,
-            commands::merge_end,
-            commands::repo_open,
             commands::ask_open,
             commands::ask_ensure_welcome,
             commands::ask_defer_welcome,
@@ -299,8 +280,8 @@ pub fn run() {
             commands::open_reference,
             commands::action_undo,
         ]))
-        .run(tauri::generate_context!())
-        .expect("error while running Sidekick");
+        .run(context)
+        .expect("error while running Duskie");
 }
 
 fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
@@ -310,11 +291,13 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
         .as_deref()
         .ok_or("productName is missing from tauri.conf.json")?;
     secrets::init(product_name);
+    rename::move_secrets(app);
+    rename::move_autostart(app);
     let config_dir = app.path().app_config_dir()?;
     let settings_path = config_dir.join("settings.json");
     let skills_dir = config_dir.join("skills");
     let _ = std::fs::create_dir_all(&skills_dir);
-    let (skills, skill_errors) = sidekick_skills::load_all(&skills_dir);
+    let (skills, skill_errors) = duskie_skills::load_all(&skills_dir);
     for err in &skill_errors {
         log::warn!("skill not loaded: {err}");
     }
@@ -323,7 +306,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     log::info!("found: {}", caps.summary().join(", "));
     let data_dir = app.path().app_data_dir()?;
     log_panics(data_dir.join("last-crash.txt"));
-    let db_path = data_dir.join("sidekick.db");
+    let db_path = data_dir.join(rename::DB);
     let scratch_dir = app.path().app_cache_dir()?;
 
     let settings = Settings::load(&settings_path);
@@ -332,15 +315,11 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     let (gate_handle, gate) = SensorGate::new(state::gate_state(&settings, Utc::now()));
     let paused = settings.pause.is_active(Utc::now());
     let hotkey = settings.palette_hotkey.clone();
-    let repos = ReposSensor {
-        roots: repo_roots(&settings),
-        hour: settings.end_of_day_hour,
-    };
     let browser_token = browser::load_or_create_token(&data_dir);
     let mcp_token = browser::load_or_create_secret(&data_dir, "mcp-token");
     let bridge = BrowserBridge::default();
-    let calendar = sidekick_sensors::Calendar::default();
-    let approvals = sidekick_sensors::Approvals::default();
+    let calendar = duskie_sensors::Calendar::default();
+    let approvals = duskie_sensors::Approvals::default();
     commands::sync_calendar(&calendar, &settings);
 
     app.manage(AppState {
@@ -364,10 +343,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
         hovered: Default::default(),
         last_window: Mutex::default(),
         chats: Mutex::default(),
-        ask_proposals: Mutex::new({
-            sessions::restore(&data_dir);
-            ask_tools::load_proposals(&data_dir)
-        }),
+        ask_proposals: Mutex::new(ask_tools::load_proposals(&data_dir)),
         ai_workdir: data_dir.join("claude-workspace"),
         voice: voice::Voice::new(data_dir.join("voice-models")),
         calendar: calendar.clone(),
@@ -389,14 +365,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
 
     activity::start(app);
     pipeline::start(app);
-    // Prefer bundled models; only then network. Welcome opens from the island
-    // once it listens (ask_ensure_welcome), or after models become ready.
-    voice::seed_from_bundle(app);
     voice::refresh(app);
-    voice::start_echo_guard(app);
-    if !settings_onboarded(app) && !voice::voice_ready(app) {
-        voice::prepare_then_welcome(app);
-    }
     // Features wait for island_ready so first paint is not blocked.
     // Sync OS startup entry: defaults to on, but enable() never ran unless
     // the toggle flipped.
@@ -405,8 +374,6 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
         log::warn!("could not sync launch at login: {e}");
     }
     net::start(app);
-    git_watch::start(app);
-    github::start(app);
     tauri::async_runtime::spawn(async move {
         let sensors: Vec<Box<dyn Sensor>> = vec![
             Box::new(DownloadsSensor::new()),
@@ -425,11 +392,10 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
                 approvals,
             }),
             Box::new(SystemSensor),
-            Box::new(sidekick_sensors::CalendarSensor { state: calendar }),
-            Box::new(repos),
+            Box::new(duskie_sensors::CalendarSensor { state: calendar }),
             Box::new(IdleSensor::default()),
         ];
-        sidekick_sensors::spawn_all(sensors, &bus, &gate);
+        duskie_sensors::spawn_all(sensors, &bus, &gate);
     });
 
     island::setup(app)?;
@@ -440,28 +406,14 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     if paused {
         mascot::dispatch(app, MascotEvent::Rest);
     }
-    log::info!("Sidekick started");
-    // App and file lists for instant results, ready before Ask first opens.
-    instant::refresh(app);
+    log::info!("Duskie started");
     freeze::watch(app);
     Ok(())
 }
 
-fn settings_onboarded(app: &tauri::AppHandle) -> bool {
-    state::lock(&app.state::<AppState>().settings).onboarded
-}
-
-pub(crate) fn repo_roots(settings: &Settings) -> Vec<std::path::PathBuf> {
-    if settings.code_folders.is_empty() {
-        ReposSensor::default_roots()
-    } else {
-        settings.code_folders.iter().map(Into::into).collect()
-    }
-}
-
-/// Starts everything Sidekick does on its own: briefs, moments, search,
+/// Starts everything Duskie does on its own: briefs, moments, search,
 /// updates and the rest. Runs once, at startup when onboarding is already
-/// done, or the moment it finishes; until then Sidekick only onboards.
+/// done, or the moment it finishes; until then Duskie only onboards.
 pub fn start_features(app: &AppHandle) {
     let state = app.state::<AppState>();
     if state
@@ -470,13 +422,13 @@ pub fn start_features(app: &AppHandle) {
     {
         return;
     }
-    let roots = repo_roots(&state::lock(&state.settings));
     timetrack::start(app);
     editors::start(app);
     moments::start(app);
     inbox::start(app);
+    mail::start(app);
     recipes::start(app);
-    brief::start(app, state.data_dir.join("last-brief"), roots);
+    brief::start(app, state.data_dir.join("last-brief"));
     search::reindex_folders(app);
     search::start_embedder(app);
     names::start(app);
@@ -488,6 +440,9 @@ pub fn start_features(app: &AppHandle) {
     learned::start_weekly(app, state.data_dir.join("last-learned-week"));
     layout::start(app);
     mcp::start(app, state.mcp_token.clone());
+    if let Some(moved) = rename::moved() {
+        rename::fix_integrations(app, moved, &state.mcp_token);
+    }
     meetings::start(app);
     health::start(app);
     log::info!("features started");

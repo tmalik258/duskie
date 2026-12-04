@@ -5,13 +5,13 @@ use std::time::Duration;
 
 use tokio::sync::oneshot;
 
-use sidekick_core::{Event, EventBus, Sensitivity};
+use duskie_core::{Event, EventBus, Sensitivity};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
 use crate::{Sensor, SensorGate, http};
 
-/// Receives Claude Code hooks on a local port, so Sidekick knows
+/// Receives Claude Code hooks on a local port, so Duskie knows
 /// when a session finishes or needs the user. Claude Code posts the hook
 /// input here through an HTTP hook in `~/.claude/settings.json`. The user can
 /// add those hooks with "Add for me" (backup + merge); this sensor never
@@ -76,6 +76,13 @@ impl Sensor for ClaudeCodeSensor {
 
     fn spawn(self: Box<Self>, bus: EventBus, gate: SensorGate) -> JoinHandle<()> {
         tokio::spawn(async move {
+            let mut gate = gate;
+            // Wait for the user to enable coding tool alerts before binding.
+            while !gate.allows(Self::ID) {
+                if !gate.changed().await {
+                    return;
+                }
+            }
             let listener = match TcpListener::bind(("127.0.0.1", self.port)).await {
                 Ok(l) => l,
                 Err(err) => {
@@ -277,7 +284,7 @@ pub fn codex_event(input: &serde_json::Value) -> Option<Event> {
     )
 }
 
-/// Turns hook input into an event. Only the fields Sidekick needs are kept;
+/// Turns hook input into an event. Only the fields Duskie needs are kept;
 /// the transcript path is dropped on purpose.
 pub fn hook_event(input: &serde_json::Value) -> Option<Event> {
     let kind = match input["hook_event_name"].as_str()? {
@@ -388,13 +395,19 @@ mod tests {
         drop(probe);
         let bus = EventBus::default();
         let mut rx = bus.subscribe();
-        let (_h, gate) = SensorGate::new(GateState::default());
+        let (handle, gate) = SensorGate::new(GateState {
+            disabled: [ClaudeCodeSensor::ID.to_owned()].into(),
+            ..GateState::default()
+        });
         let approvals = Approvals::default();
         let task = Box::new(ClaudeCodeSensor {
             port,
             approvals: approvals.clone(),
         })
         .spawn(bus, gate);
+        tokio::task::yield_now().await;
+        assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
+        handle.set(GateState::default());
         tokio::time::sleep(Duration::from_millis(100)).await;
 
         // A permission request waits for the island's answer.

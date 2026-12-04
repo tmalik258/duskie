@@ -5,12 +5,11 @@
 //! the day with it.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use chrono::{Local, Timelike};
+use duskie_core::{AppTime, Event};
 use serde_json::Value;
-use sidekick_core::{AppTime, Event};
 use tauri::{AppHandle, Manager};
 
 use crate::state::{AppState, lock};
@@ -20,7 +19,6 @@ pub const MORNING_BRIEF: &str = "day.morning_brief";
 /// No brief before this local hour (a late night session is not a morning).
 const EARLIEST_HOUR: u32 = 5;
 const CHECK_EVERY: Duration = Duration::from_secs(60);
-const GH_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_LIST: usize = 5;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -293,96 +291,8 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// Parses `gh search prs --json title,url,repository`.
-pub fn parse_prs(json: &str) -> Vec<Pr> {
-    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(json) else {
-        return Vec::new();
-    };
-    items
-        .iter()
-        .filter_map(|i| {
-            let url = i["url"].as_str()?;
-            // Only links to GitHub go on a button.
-            if !url.starts_with("https://github.com/") {
-                return None;
-            }
-            Some(Pr {
-                repo: i["repository"]["nameWithOwner"]
-                    .as_str()
-                    .or(i["repository"]["name"].as_str())
-                    .unwrap_or_default()
-                    .to_owned(),
-                title: i["title"].as_str().unwrap_or_default().to_owned(),
-                url: url.to_owned(),
-            })
-        })
-        .collect()
-}
-
-/// Runs the GitHub CLI with fixed arguments. Missing, signed out, offline or
-/// slow all mean "no PRs".
-fn gh(filter: &str) -> Vec<Pr> {
-    let mut cmd = Command::new("gh");
-    cmd.args([
-        "search",
-        "prs",
-        filter,
-        "--state=open",
-        "--json",
-        "title,url,repository",
-        "--limit",
-        "10",
-    ])
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    let Ok(mut child) = cmd.spawn() else {
-        return Vec::new();
-    };
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => break,
-            Ok(Some(_)) | Err(_) => return Vec::new(),
-            Ok(None) if started.elapsed() > GH_TIMEOUT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Vec::new();
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
-        }
-    }
-    let mut out = String::new();
-    if let Some(mut stdout) = child.stdout.take() {
-        let _ = std::io::Read::read_to_string(&mut stdout, &mut out);
-    }
-    parse_prs(&out)
-}
-
-fn unsaved_repos(roots: &[PathBuf]) -> Vec<Repo> {
-    roots
-        .iter()
-        .flat_map(|r| sidekick_sensors::repos::find_repos(r))
-        .filter_map(|repo| {
-            let (changed, ahead) = sidekick_sensors::repos::unsaved(&repo)?;
-            Some(Repo {
-                name: repo.file_name()?.to_string_lossy().into_owned(),
-                path: repo.to_string_lossy().into_owned(),
-                changed,
-                ahead,
-            })
-        })
-        .collect()
-}
-
 fn gather(
     app: &AppHandle,
-    roots: &[PathBuf],
     waiting: &Waiting,
     routine: &[crate::routines::Item],
     auto: bool,
@@ -399,7 +309,7 @@ fn gather(
             .calendar
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        sidekick_sensors::calendar::on_day(&c.meetings, Local::now().date_naive())
+        duskie_sensors::calendar::on_day(&c.meetings, Local::now().date_naive())
             .iter()
             .map(|m| {
                 (
@@ -409,14 +319,11 @@ fn gather(
             })
             .collect()
     };
-    let repos = unsaved_repos(roots);
-    let reviews = gh("--review-requested=@me");
-    let mine = gh("--author=@me");
     let shown: Vec<(String, String)> = routine
         .iter()
         .map(|i| (i.kind.clone(), i.label.clone()))
         .collect();
-    let mut event = compose(&rows, &meetings, &repos, &reviews, &mine, waiting, &shown)?;
+    let mut event = compose(&rows, &meetings, &[], &[], &[], waiting, &shown)?;
     let fields = crate::routines::card_fields(routine, &crate::routines::memory(app), auto);
     if let Some(obj) = event.payload.as_object_mut() {
         obj.extend(fields);
@@ -433,7 +340,7 @@ fn last_day(path: &Path) -> String {
         .to_owned()
 }
 
-pub fn start(app: &AppHandle, marker: PathBuf, roots: Vec<PathBuf>) {
+pub fn start(app: &AppHandle, marker: PathBuf) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         loop {
@@ -471,13 +378,12 @@ pub fn start(app: &AppHandle, marker: PathBuf, roots: Vec<PathBuf>) {
                 }
             }
             let waiting = waiting(&app).await;
-            let (app2, roots2) = (app.clone(), roots.clone());
-            let event = tokio::task::spawn_blocking(move || {
-                gather(&app2, &roots2, &waiting, &routine, auto)
-            })
-            .await
-            .ok()
-            .flatten();
+            let app2 = app.clone();
+            let event =
+                tokio::task::spawn_blocking(move || gather(&app2, &waiting, &routine, auto))
+                    .await
+                    .ok()
+                    .flatten();
             if let Some(e) = event {
                 app.state::<AppState>().bus.publish(e);
             }
@@ -598,23 +504,5 @@ mod tests {
             secs: 600,
         }];
         assert!(compose(&short, &[], &[], &[], &[], &Waiting::default(), &[]).is_none());
-    }
-
-    #[test]
-    fn parses_gh_output_and_drops_odd_links() {
-        let json = r#"[
-            {"title":"Add brief","url":"https://github.com/me/sidekick/pull/6","repository":{"name":"sidekick","nameWithOwner":"me/sidekick"}},
-            {"title":"Bad","url":"javascript:alert(1)","repository":{"name":"x"}}
-        ]"#;
-        let prs = parse_prs(json);
-        assert_eq!(
-            prs,
-            vec![Pr {
-                repo: "me/sidekick".into(),
-                title: "Add brief".into(),
-                url: "https://github.com/me/sidekick/pull/6".into(),
-            }]
-        );
-        assert!(parse_prs("not json").is_empty());
     }
 }

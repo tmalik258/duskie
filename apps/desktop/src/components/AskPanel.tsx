@@ -1,23 +1,13 @@
 "use client";
 
 // Ask mode: the island itself becomes the place to run a
-// command or ask Sidekick, with the app you were in and the clipboard
+// command or ask Duskie, with the app you were in and the clipboard
 // attachable on request. Rendered inside the island shell; the island owns
 // the morph, this owns the content.
 
 import { motion, useReducedMotion } from "motion/react";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  type AskTab,
-  activeCount,
-  handOff,
-  interruptSession,
-  listenToAgents,
-  type Session,
-  setLayout,
-  setTab,
-  useAgents,
-} from "@/lib/agents";
+import { type AskTab, setTab, useAskTab } from "@/lib/ask-tab";
 import { api } from "@/lib/bridge";
 import { useCached } from "@/lib/cache";
 import { useAltHeld } from "@/lib/hooks";
@@ -35,7 +25,7 @@ import {
   stopListening,
   updateSettings,
   useAssistantName,
-  useSidekick,
+  useDuskie,
 } from "@/lib/store";
 import {
   type CalendarToday,
@@ -47,9 +37,7 @@ import {
   type SearchHit,
 } from "@/lib/types";
 import { staggerChild, staggerChildReduced, staggerParent } from "@/lib/ui-motion";
-import { AgentsTab } from "./agents/AgentsTab";
-import { Repos } from "./agents/Repos";
-import { Chat, useAgentName } from "./ask/Chat";
+import { Chat } from "./ask/Chat";
 import { Clips, Results } from "./ask/Lists";
 import { ModelPicker } from "./ask/ModelPicker";
 import { ago, KeyHint, scrollIfActive } from "./ask/parts";
@@ -58,7 +46,6 @@ import { ContextLine, contextStarters, soonestMeeting } from "./ask/Starters";
 import { FirstRun } from "./ask/States";
 import { Timings } from "./ask/Timings";
 import { Icon } from "./Icon";
-import { markSeen } from "./IslandAgents";
 import { nextTab, type PanelTab, PanelTabs } from "./PanelTabs";
 import { SETTINGS_TABS } from "./SettingsPanel";
 import { SetupSpinner } from "./SetupChecklistRow";
@@ -141,25 +128,23 @@ const WINDOWS_PAGES: { page: string; label: string; words: string[]; switch?: st
 ];
 
 export function AskPanel() {
+  const redesignOn = useDuskie((st) => st.settings.redesign.enabled);
   const assistant = useAssistantName();
-  const ask = useSidekick((s) => s.ask);
-  const turns = useSidekick((s) => s.turns);
-  const chatId = useSidekick((s) => s.chatId);
-  const hearing = useSidekick((s) => s.hearing);
-  const voiceReady = useSidekick((s) => s.settings.voice.enabled && (s.voiceStatus?.listening ?? false));
-  const settings = useSidekick((s) => s.settings);
+  const ask = useDuskie((s) => s.ask);
+  const turns = useDuskie((s) => s.turns);
+  const chatId = useDuskie((s) => s.chatId);
+  const hearing = useDuskie((s) => s.hearing);
+  const voiceReady = useDuskie((s) => s.settings.voice.enabled);
+  const settings = useDuskie((s) => s.settings);
   const reducedMotion = useReducedMotion() ?? false;
   const [text, setText] = useState(ask?.prompt ?? "");
   const alt = useAltHeld();
-  const tab = useAgents((s) => s.tab);
-  const layout = useAgents((s) => s.layout);
-  const working = useAgents((s) => activeCount(s.sessions));
+  const tab = useAskTab((s) => s.tab);
   // "Do you work with code?" No hides Agents and Repos; unanswered counts as yes.
-  const coder = useSidekick((s) => s.settings.codes !== false);
-  useEffect(listenToAgents, []);
-  const speak = useSidekick((s) => s.settings.voice.speakAnswers);
+  const coder = useDuskie((s) => s.settings.codes !== false);
+  const speak = useDuskie((s) => s.settings.voice.speakAnswers);
   const toggleSpeak = useCallback(() => {
-    const voice = useSidekick.getState().settings.voice;
+    const voice = useDuskie.getState().settings.voice;
     void updateSettings({ voice: { ...voice, speakAnswers: !voice.speakAnswers } });
   }, []);
   // Alt shortcuts work wherever focus is in Ask. What they act on changes
@@ -201,21 +186,19 @@ export function AskPanel() {
     const id = setInterval(() => void refreshProviders().catch(() => undefined), 3000);
     return () => clearInterval(id);
   }, [anySetUp, providersData, refreshProviders]);
-  const [handoffError, setHandoffError] = useState<string | null>(null);
+  const [fileOpenError, setFileOpenError] = useState<string | null>(null);
   /** The chat's name when renamed; its first question otherwise. */
   const [chatName, setChatName] = useState<string | null>(null);
   const [hits, setHits] = useState<{ query: string; items: SearchHit[] } | null>(null);
   const [clips, setClips] = useState<{ text: string; ts: string }[] | null>(null);
   /** File with no default app: Ask shows where to open it. */
   const [openWhere, setOpenWhere] = useState<{ name: string; path: string } | null>(null);
-  const [historyKind, setHistoryKind] = useState<HistoryKind>("all");
-  const agentSessions = useAgents((s) => s.sessions);
   const { data: editors } = useCached<EditorList>("editors", api.editorsList);
   const editorName = editors?.current ?? editors?.editors[0]?.name ?? null;
   // The highlighted clip, search result, or history row, moved with the arrow keys.
   const [pick, setPick] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new list starts at its top
-  useEffect(() => setPick(0), [clips, hits, tab, historyKind, openWhere]);
+  useEffect(() => setPick(0), [clips, hits, tab, openWhere]);
   // Esc works wherever focus is in Ask (after clicking a button or chip);
   // the input handles it itself.
   const escRef = useRef<() => void>(() => undefined);
@@ -228,12 +211,11 @@ export function AskPanel() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const [projects, setProjects] = useState<{ name: string; path: string }[]>([]);
   // Apps and files named like what is typed: no model, answers in a blink.
   const [instant, setInstant] = useState<InstantResults>({ apps: [], files: [] });
   useEffect(() => {
     const q = text.trim();
-    if (q.length < 2 || q.startsWith("/") || useSidekick.getState().turns.length > 0) {
+    if (q.length < 2 || q.startsWith("/") || useDuskie.getState().turns.length > 0) {
       setInstant({ apps: [], files: [] });
       return;
     }
@@ -266,20 +248,18 @@ export function AskPanel() {
   // Every open: focus the input and refresh which AI is reachable.
   useEffect(() => {
     if (seq === undefined) return;
-    setText(useSidekick.getState().ask?.prompt ?? "");
-    markSeen();
+    setText(useDuskie.getState().ask?.prompt ?? "");
     setSelected(0);
     setClips(null);
     setOpenWhere(null);
-    setHandoffError(null);
+    setFileOpenError(null);
     void refreshProviders().catch(() => undefined);
-    void api.projectsList().then(setProjects);
     void api
       .chatsList()
       .then(setChats)
       .catch(() => setChats([]));
     // A shortcut can open Ask mode straight into a tool.
-    const tool = useSidekick.getState().ask?.tool;
+    const tool = useDuskie.getState().ask?.tool;
     if (tool) setAsk({ tool: null });
     if (tool === "clipboard") void api.clipboardHistory().then(setClips);
     if (tool === "screen") {
@@ -320,10 +300,9 @@ export function AskPanel() {
   }, [chatEl]);
 
   const paused = isPaused(settings.pause);
-  const chatPage = useSidekick((s) => s.chatPage);
+  const chatPage = useDuskie((s) => s.chatPage);
   const { data: calendar } = useCached<CalendarToday>("calendar-today", api.calendarToday);
-  const agent = useAgentName();
-  const askModel = useSidekick((s) => s.askModel);
+  const askModel = useDuskie((s) => s.askModel);
   const starters = useMemo(
     () =>
       contextStarters({
@@ -341,7 +320,7 @@ export function AskPanel() {
     [ask?.context, chatPage, calendar, coder],
   );
   const resetChat = useCallback((opts?: { cancel?: boolean }) => {
-    if (useSidekick.getState().hearing !== null) stopListening();
+    if (useDuskie.getState().hearing !== null) stopListening();
     newChat(opts);
     setChatName(null);
     setText("");
@@ -357,14 +336,14 @@ export function AskPanel() {
   askTabRef.current = tab === "ask";
   newChatRef.current = () => {
     if (tab !== "ask") return;
-    const streamingNow = useSidekick.getState().chatId !== null;
+    const streamingNow = useDuskie.getState().chatId !== null;
     resetChat({ cancel: !streamingNow });
   };
 
   const commands = useMemo<Command[]>(() => {
     const all: Command[] = [
       paused
-        ? { id: "resume", label: "Resume Sidekick", icon: "play", run: () => void api.sensorsResume() }
+        ? { id: "resume", label: "Resume Duskie", icon: "play", run: () => void api.sensorsResume() }
         : { id: "pause15", label: "Pause for 15 minutes", icon: "pause", run: () => void api.sensorsPause(15) },
       ...(paused
         ? []
@@ -411,11 +390,6 @@ export function AskPanel() {
     return all;
   }, [paused, settings.muted, turns.length, resetChat]);
 
-  // Keep Agents mounted while Ask stays open (tab switches), not across Ask close.
-  const agentsKept = useRef(tab === "agents");
-  if (tab === "agents") agentsKept.current = true;
-  const keepAgents = coder && (agentsKept.current || tab === "agents");
-
   if (!ask) return null;
 
   const streaming = chatId !== null;
@@ -427,7 +401,7 @@ export function AskPanel() {
   const clipFilter = clips !== null ? q : "";
   const asking = q.length > 0 && !slash && clips === null && !inHistory;
   const shownClips = clips?.filter((c) => !clipFilter || c.text.toLowerCase().includes(clipFilter)) ?? [];
-  const history = historyRows(chats, agentSessions, historyKind, inHistory ? q : "");
+  const history = historyRows(chats, inHistory ? q : "");
   // With a conversation going, the body keeps showing it while you type
   // the next question; commands show only before the first one.
   const inChat = turns.length > 0;
@@ -442,7 +416,7 @@ export function AskPanel() {
       void api.fileOpen(path).then(
         (r) => {
           if (!r.opened) {
-            setHandoffError(null);
+            setFileOpenError(null);
             setOpenWhere({ name, path });
             setSelected(0);
             return;
@@ -452,7 +426,7 @@ export function AskPanel() {
           void api.askClose();
           showDone(`Opened ${name}`);
         },
-        (e: unknown) => setHandoffError(String(e)),
+        (e: unknown) => setFileOpenError(String(e)),
       );
       return;
     }
@@ -598,23 +572,6 @@ export function AskPanel() {
           "Commands",
           commands.filter((c) => c.label.toLowerCase().includes(q)),
         );
-        named(
-          "Projects",
-          projects
-            .filter((p) => p.name.toLowerCase().includes(q.replace(/^open\s+/, "")))
-            .slice(0, 3)
-            .map((p) => ({
-              id: `project:${p.path}`,
-              label: p.name,
-              hint: "Editor and terminal",
-              icon: "folder" as const,
-              run: () =>
-                void runOpen(async () => {
-                  await api.projectLaunch(p.path);
-                  return true;
-                }, `Opened ${p.name}`),
-            })),
-        );
         for (const [n, f] of instant.files.entries()) {
           items.push({
             id: `file:${f.path}`,
@@ -670,7 +627,7 @@ export function AskPanel() {
               run: () => {
                 const asked = `Turn ${p.label} ${on ? "on" : "off"}`;
                 const say = (content: string, error?: string) =>
-                  useSidekick.setState((st) => ({
+                  useDuskie.setState((st) => ({
                     turns: [...st.turns, { role: "user", content: asked }, { role: "assistant", content, error }],
                   }));
                 void api.pcSwitch(name, on).then(
@@ -728,7 +685,7 @@ export function AskPanel() {
           {
             id: "skill",
             icon: <Icon name="settings" size={12} />,
-            label: "Teach Sidekick a skill",
+            label: "Teach Duskie a skill",
             run: () => {
               startSkill(text.trim());
               setText("");
@@ -791,10 +748,7 @@ export function AskPanel() {
         .then(setChats)
         .catch(() => setChats([]));
     }
-    // Agents focuses its own composer; Ask/History use this input.
-    if (next !== "agents") {
-      requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
-    }
+    requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   };
 
   const pickTab = (next: PanelTab) => (next === "settings" ? setAsk({ view: "settings" }) : goTab(next));
@@ -804,9 +758,7 @@ export function AskPanel() {
     v: () => (hearing !== null ? stopListening() : voiceReady && !streaming && startListening()),
     p: () => setAsk({ localOnly: !ask.localOnly }),
     h: () => !streaming && goTab(tab === "history" ? "ask" : "history"),
-    o: () => tab === "agents" && setLayout("one"),
-    b: () => tab === "agents" && setLayout("board"),
-    tab: (back) => pickTab(nextTab(tab, coder, !!back)),
+    tab: (back) => pickTab(nextTab(tab, !!back)),
     m: () => {
       if (streaming || choices.length < 2) return;
       // Auto, then each model that can answer now.
@@ -839,14 +791,6 @@ export function AskPanel() {
   };
 
   escRef.current = () => {
-    if (tab === "agents") {
-      // Esc interrupts the agent that is working; otherwise it closes Ask.
-      const { sessions, current } = useAgents.getState();
-      const s = sessions.find((x) => x.id === current);
-      if (s && (s.status === "working" || s.status === "waiting")) interruptSession(s.id);
-      else void api.askClose();
-      return;
-    }
     if (openWhere) {
       setOpenWhere(null);
       return;
@@ -856,7 +800,7 @@ export function AskPanel() {
       setText("");
       return;
     }
-    const current = useSidekick.getState();
+    const current = useDuskie.getState();
     // Listening: Esc only stops the mic and leaves the box ready to type in.
     if (current.hearing !== null || current.mascot === "listening") {
       stopListening();
@@ -896,17 +840,6 @@ export function AskPanel() {
         item.ctrlRun();
         return;
       }
-      // Otherwise: this conversation (and what is typed) goes to the coding agent.
-      if (!agent) return;
-      const messages = turns
-        .filter((t) => !t.error && t.content.trim())
-        .map(({ role, content }) => ({ role, content }));
-      if (text.trim()) messages.push({ role: "user", content: text.trim() });
-      if (messages.length === 0) return;
-      setText("");
-      setHandoffError(null);
-      // It carries on in the Agents tab, step by step.
-      void handOff(messages, null).catch((err: unknown) => setHandoffError(String(err)));
     } else if (e.key === "Enter") {
       e.preventDefault();
       // In a conversation Enter sends the follow-up.
@@ -924,94 +857,8 @@ export function AskPanel() {
     nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
   };
 
-  const tabs = (
-    <PanelTabs
-      current={tab}
-      onPick={pickTab}
-      coder={coder}
-      working={working}
-      alt={alt}
-      extra={
-        tab === "agents" && (
-          <fieldset aria-label="Layout" className="ak-lay ak-seg border-0">
-            {(
-              [
-                ["one", "One", "Alt O"],
-                ["board", "Board", "Alt B"],
-              ] as const
-            ).map(([id, label, key]) => (
-              <Tip key={id} label={`${label} (${key})`}>
-                <button
-                  type="button"
-                  aria-pressed={layout === id}
-                  aria-label={label}
-                  onClick={() => setLayout(id)}
-                  className="chip relative"
-                >
-                  <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5">
-                    {id === "one" ? (
-                      <rect
-                        x="3"
-                        y="3"
-                        width="10"
-                        height="10"
-                        rx="2"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.4"
-                      />
-                    ) : (
-                      <path
-                        d="M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z"
-                        fill="currentColor"
-                        stroke="currentColor"
-                        strokeWidth="0.6"
-                        strokeLinejoin="round"
-                      />
-                    )}
-                  </svg>
-                  <KeyHint show={alt}>{key}</KeyHint>
-                </button>
-              </Tip>
-            ))}
-          </fieldset>
-        )
-      }
-    />
-  );
+  const tabs = <PanelTabs current={tab} onPick={pickTab} alt={alt} />;
 
-  // Stable host so AgentsTab is not remounted when Ask closes/reopens or tabs change.
-  // ak-enter: staged reveal on Agents open (tabs → chrome → timeline → composer).
-  const agentsHost = keepAgents ? (
-    <div
-      data-agents-host=""
-      className={tab === "agents" ? "ak ak-enter" : undefined}
-      hidden={tab !== "agents"}
-      aria-hidden={tab !== "agents"}
-    >
-      <div data-agents-tabs="">{tab === "agents" ? tabs : null}</div>
-      <AgentsTab maxHeight={scrollMax} active={tab === "agents"} />
-    </div>
-  ) : null;
-
-  if (tab === "repos" && coder) {
-    return (
-      <>
-        {agentsHost}
-        <div className="ak">
-          {tabs}
-          <Repos maxHeight={scrollMax} />
-        </div>
-      </>
-    );
-  }
-
-  if (tab === "agents" && coder) {
-    return <>{agentsHost}</>;
-  }
-
-  // First-run card only when nothing is set up yet. If a provider is
-  // configured but not running, the footer says so — not this picker.
   const firstRun = !anySetUp && providersData !== null && !inChat && !asking && !slash && !inHistory && !showClips;
   const footer =
     !best && !firstRun ? (
@@ -1047,14 +894,7 @@ export function AskPanel() {
           <span>
             <kbd>Ctrl Enter</kbd> {items[active]?.ctrlHint ?? "open"}
           </span>
-        ) : (
-          agent &&
-          (asking || inChat) && (
-            <span>
-              <kbd>Ctrl Enter</kbd> continue in {agent}
-            </span>
-          )
-        )}
+        ) : null}
         <span>
           <kbd>Ctrl Tab</kbd> switch tab
         </span>
@@ -1086,6 +926,7 @@ export function AskPanel() {
           value={text}
           onChange={(e) => {
             setText(e.target.value);
+            api.voiceTyping(e.target.value.trim() !== "").catch(() => undefined);
             setOpenWhere(null);
             setSelected(INTENT_PENDING);
             setPick(0);
@@ -1097,21 +938,7 @@ export function AskPanel() {
         />
       )}
       <div className="ak-right">
-        {inHistory ? (
-          <fieldset className="ak-seg border-0" aria-label="Show">
-            {(["all", "chats", "agents"] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={historyKind === k}
-                onClick={() => setHistoryKind(k)}
-                className="chip capitalize"
-              >
-                {k}
-              </button>
-            ))}
-          </fieldset>
-        ) : hearing !== null ? (
+        {inHistory ? null : hearing !== null ? (
           <button type="button" onClick={stopListening} className="ak-stop chip">
             Stop <kbd>Esc</kbd>
           </button>
@@ -1155,126 +982,141 @@ export function AskPanel() {
     </div>
   );
 
+  const fieldLast = redesignOn && !showChat;
   return (
-    <>
-      {agentsHost}
-      <div className="ak" data-chat={showChat || undefined}>
-        {tabs}
-        {showChat && (
-          <div className="ak-head">
-            <input
-              aria-label="Chat name"
-              value={chatName ?? turns.find((t) => t.role === "user")?.content ?? ""}
-              onChange={(e) => setChatName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === "Escape") {
-                  e.preventDefault();
-                  inputRef.current?.focus();
-                }
-              }}
-              spellCheck={false}
-              className="ak-title ak-cname"
-            />
-            <IconButton
-              label="New chat (Ctrl N)"
-              keys={alt}
-              hint="Ctrl N"
-              onClick={() => resetChat({ cancel: !streaming })}
-            >
-              <Icon name="plus" size={15} />
-            </IconButton>
-          </div>
-        )}
-        {/* In a chat the field is a box at the bottom: what goes with the
+    <div className="ak" data-chat={showChat || undefined}>
+      {tabs}
+      {showChat && (
+        <div className="ak-head">
+          <input
+            aria-label="Chat name"
+            value={chatName ?? turns.find((t) => t.role === "user")?.content ?? ""}
+            onChange={(e) => setChatName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === "Escape") {
+                e.preventDefault();
+                inputRef.current?.focus();
+              }
+            }}
+            spellCheck={false}
+            className="ak-title ak-cname"
+          />
+          <IconButton
+            label="New chat (Ctrl N)"
+            keys={alt}
+            hint="Ctrl N"
+            onClick={() => resetChat({ cancel: !streaming })}
+          >
+            <Icon name="plus" size={15} />
+          </IconButton>
+        </div>
+      )}
+      {/* In a chat the field is a box at the bottom: what goes with the
           question on top, then the field, then the model and voice. The
           same wrapper either way, so the input keeps focus on send. */}
+      {/* Redesign, outside a chat: context on top, the field at the bottom. */}
+      {fieldLast ? (
+        !inHistory && <ContextLine keys={alt} />
+      ) : (
         <div className={showChat ? "ak-askc" : "contents"}>
           {field}
           {!inHistory && <ContextLine keys={alt} />}
         </div>
+      )}
 
-        {showClips && clips ? (
-          <div key="clips" className="ak-scroll ak-in" style={{ maxHeight: scrollMax }}>
-            <Clips
-              items={shownClips}
-              filtered={clipFilter.length > 0}
-              active={Math.min(pick, shownClips.length - 1)}
-              onHover={setPick}
-            />
-          </div>
-        ) : inHistory ? (
-          <div key="history" className="ak-scroll ak-in" style={{ maxHeight: scrollMax }}>
-            <HistoryList rows={history} active={Math.min(pick, Math.max(history.length - 1, 0))} onHover={setPick} />
-          </div>
-        ) : showHits && hits ? (
-          <div key="hits" className="ak-scroll ak-in" style={{ maxHeight: scrollMax }}>
-            <Results
-              query={hits.query}
-              items={hits.items}
-              active={Math.min(pick, hits.items.length - 1)}
-              onHover={setPick}
-              onOpen={(h) => openHit(h.source, h.reference, h.title)}
-            />
-          </div>
-        ) : showChat && !(asking && rows > 0 && !inChat) ? (
-          <div key="chat" ref={chatRef} onScroll={onScroll} className="ak-scroll" style={{ maxHeight: scrollMax }}>
-            <Chat turns={turns} />
-          </div>
-        ) : firstRun ? (
-          <FirstRun />
-        ) : (
-          rows > 0 && (
-            <motion.ul
-              key={slash ? "slash" : asking ? "typing" : "start"}
-              className="ak-list ak-scroll"
-              style={{ maxHeight: scrollMax }}
-              initial="hidden"
-              animate="show"
-              variants={staggerParent}
-            >
-              {items.map((it, i) => (
-                <motion.li
-                  key={it.id}
-                  ref={scrollIfActive(active === i)}
-                  variants={reducedMotion ? staggerChildReduced : staggerChild}
+      {showClips && clips ? (
+        <div key="clips" className="ak-scroll ak-in" style={{ maxHeight: scrollMax }}>
+          <Clips
+            items={shownClips}
+            filtered={clipFilter.length > 0}
+            active={Math.min(pick, shownClips.length - 1)}
+            onHover={setPick}
+          />
+        </div>
+      ) : inHistory ? (
+        <div key="history" className="ak-scroll ak-in" style={{ maxHeight: scrollMax }}>
+          <HistoryList rows={history} active={Math.min(pick, Math.max(history.length - 1, 0))} onHover={setPick} />
+        </div>
+      ) : showHits && hits ? (
+        <div key="hits" className="ak-scroll ak-in" style={{ maxHeight: scrollMax }}>
+          <Results
+            query={hits.query}
+            items={hits.items}
+            active={Math.min(pick, hits.items.length - 1)}
+            onHover={setPick}
+            onOpen={(h) => openHit(h.source, h.reference, h.title)}
+          />
+        </div>
+      ) : showChat && !(asking && rows > 0 && !inChat) ? (
+        <div key="chat" ref={chatRef} onScroll={onScroll} className="ak-scroll" style={{ maxHeight: scrollMax }}>
+          <Chat turns={turns} />
+        </div>
+      ) : firstRun ? (
+        <FirstRun />
+      ) : (
+        rows > 0 && (
+          <motion.ul
+            key={slash ? "slash" : asking ? "typing" : "start"}
+            className="ak-list ak-scroll"
+            style={{ maxHeight: scrollMax }}
+            initial="hidden"
+            animate="show"
+            variants={staggerParent}
+          >
+            {items.map((it, i) => (
+              <motion.li
+                key={it.id}
+                ref={scrollIfActive(active === i)}
+                variants={reducedMotion ? staggerChildReduced : staggerChild}
+              >
+                {(it.group ?? (fieldLast && !asking && !slash && i === 0 ? "Try" : undefined)) && (
+                  <p className="ak-group">{it.group ?? "Try"}</p>
+                )}
+                <button
+                  type="button"
+                  data-sel={active === i}
+                  onMouseMove={() => setSelected(i)}
+                  onClick={() => runRow(i)}
+                  className="ak-row"
                 >
-                  {it.group && <p className="ak-group">{it.group}</p>}
-                  <button
-                    type="button"
-                    data-sel={active === i}
-                    onMouseMove={() => setSelected(i)}
-                    onClick={() => runRow(i)}
-                    className="ak-row"
-                  >
-                    <span className="ak-ico">{it.icon}</span>
-                    <span className="min-w-0 flex-1 truncate">{it.label}</span>
-                    {it.hint && <span className="ak-hint">{it.hint}</span>}
-                    {it.key ? (
-                      <kbd className="ak-key">{it.key}</kbd>
-                    ) : (
-                      asking &&
-                      active === i &&
-                      (it.ctrlRun ? (
-                        <span className="ak-keys">
-                          <kbd className="ak-key">Enter</kbd>
-                          <kbd className="ak-key">Ctrl Enter</kbd>
-                        </span>
-                      ) : (
+                  <span className="ak-ico">{it.icon}</span>
+                  {fieldLast && !asking ? (
+                    <span className="ak-two min-w-0 flex-1">
+                      <span className="block truncate">{it.label}</span>
+                      {it.hint && <span className="ak-sub block truncate">{it.hint}</span>}
+                    </span>
+                  ) : (
+                    <>
+                      <span className="min-w-0 flex-1 truncate">{it.label}</span>
+                      {it.hint && <span className="ak-hint">{it.hint}</span>}
+                    </>
+                  )}
+                  {it.key ? (
+                    <kbd className="ak-key">{it.key}</kbd>
+                  ) : (
+                    asking &&
+                    active === i &&
+                    (it.ctrlRun ? (
+                      <span className="ak-keys">
                         <kbd className="ak-key">Enter</kbd>
-                      ))
-                    )}
-                  </button>
-                </motion.li>
-              ))}
-            </motion.ul>
-          )
-        )}
+                        <kbd className="ak-key">Ctrl Enter</kbd>
+                      </span>
+                    ) : (
+                      <kbd className="ak-key">Enter</kbd>
+                    ))
+                  )}
+                </button>
+              </motion.li>
+            ))}
+          </motion.ul>
+        )
+      )}
 
-        {handoffError && <p className="ak-err">{handoffError}</p>}
-        {footer}
-        <Timings />
-      </div>
-    </>
+      {fileOpenError && <p className="ak-err">{fileOpenError}</p>}
+      {fieldLast && <div className="contents">{field}</div>}
+      {footer}
+      <Timings />
+    </div>
   );
 }
 
@@ -1315,20 +1157,17 @@ function commandItem(c: Command): Item {
   };
 }
 
-type HistoryKind = "all" | "chats" | "agents";
-
 interface HistoryRow {
   id: string;
   group: string;
-  agent: boolean;
   title: string;
   meta: string;
   open: () => void;
   remove?: () => void;
 }
 
-/** Past chats and agent sessions, newest first, under Today / Yesterday / Earlier. */
-function historyRows(chats: ChatSummary[], sessions: Session[], kind: HistoryKind, q: string): HistoryRow[] {
+/** Past chats, newest first, under Today / Yesterday / Earlier. */
+function historyRows(chats: ChatSummary[], q: string): HistoryRow[] {
   const day = (ms: number) => {
     const d = new Date(ms);
     const today = new Date();
@@ -1336,41 +1175,19 @@ function historyRows(chats: ChatSummary[], sessions: Session[], kind: HistoryKin
     return ms >= start ? "Today" : ms >= start - 86_400_000 ? "Yesterday" : d.toLocaleDateString();
   };
   const all: (HistoryRow & { at: number })[] = [];
-  if (kind !== "agents") {
-    for (const c of chats) {
-      const at = Date.parse(c.updated) || 0;
-      all.push({
-        id: `chat:${c.id}`,
-        group: day(at),
-        agent: false,
-        title: c.title,
-        meta: ago(c.updated),
-        at,
-        open: () => {
-          setTab("ask");
-          void openChat(c.id);
-        },
-      });
-    }
-  }
-  if (kind !== "chats") {
-    for (const s of sessions) {
-      all.push({
-        id: `agent:${s.id}`,
-        group: day(s.startedAt),
-        agent: true,
-        title: s.title,
-        meta: [
-          s.agent,
-          s.project.split(/[\\/]/).filter(Boolean).pop(),
-          s.changes ? `${s.changes} ${s.changes === 1 ? "change" : "changes"}` : "",
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        at: s.startedAt,
-        open: () => useAgents.setState({ current: s.id, tab: "agents" }),
-      });
-    }
+  for (const c of chats) {
+    const at = Date.parse(c.updated) || 0;
+    all.push({
+      id: `chat:${c.id}`,
+      group: day(at),
+      title: c.title,
+      meta: ago(c.updated),
+      at,
+      open: () => {
+        setTab("ask");
+        void openChat(c.id);
+      },
+    });
   }
   return all
     .filter((r) => !q || r.title.toLowerCase().includes(q))
@@ -1393,7 +1210,7 @@ function HistoryList({ rows, active, onHover }: { rows: HistoryRow[]; active: nu
             className="ak-row"
           >
             <span className="ak-ico">
-              <Icon name={r.agent ? "terminal" : "ask"} size={12} />
+              <Icon name="ask" size={12} />
             </span>
             <span className="min-w-0 flex-1 truncate">{r.title}</span>
             <span className="ak-hint">{r.meta}</span>

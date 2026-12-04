@@ -1,8 +1,27 @@
 # Changelog
 
-All notable changes to Sidekick are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+All notable changes to Duskie are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-02
+
+### Changed
+
+- Ask is the primary workspace for chatting, launching apps, finding files and running quick actions. History and Settings are available from the island.
+- First-run setup opens with text. Speech models are prepared when needed, and push-to-talk remains available with the wake word off.
+- Wake-word listening, spoken replies, semantic search and Windows notification triage start off for new profiles. External Claude Code and Codex alerts are opt-in.
+- Background AI ranking requires a fresh opt-in on upgrade. Configured AI providers and models are preserved.
+
+### Fixed
+
+- The larger idle mascot keeps animating while visible. The renderer updates animation at about 30 frames per second and uses less supersampling for the small face.
+- If WebGL is lost, a still silhouette keeps the mascot visible while graphics recover.
+- A failed window-sensor worker start is logged, and text passed to the speech engine is stripped of NUL characters. UI stalls that persist for two seconds are recorded in the log.
+
+### Removed
+
+- The Agents board, managed coding sessions, Repos and Git UI, automatic repo discovery and monitoring, and repository checks in the morning and end-of-day briefs. Existing session files and worktrees are preserved.
 
 ## [0.2.2] - 2026-10-14
 
@@ -269,8 +288,9 @@ The first public release.
 - Update checks once a day. A small sign on the island shows a waiting update; installs are checked against SHA256SUMS.txt and only run after your click.
 - History with Undo for files Sidekick creates (24 hours).
 
-[Unreleased]: https://github.com/tmalik258/sidekick/compare/v0.2.2...HEAD
-[0.2.2]: https://github.com/tmalik258/sidekick/compare/v0.2.1...v0.2.2
-[0.2.1]: https://github.com/tmalik258/sidekick/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/tmalik258/sidekick/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/tmalik258/sidekick/releases/tag/v0.1.0
+[Unreleased]: https://github.com/tmalik258/duskie/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/tmalik258/duskie/compare/v0.2.2...v0.3.0
+[0.2.2]: https://github.com/tmalik258/duskie/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/tmalik258/duskie/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/tmalik258/duskie/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/tmalik258/duskie/releases/tag/v0.1.0

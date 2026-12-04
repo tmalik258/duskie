@@ -3,19 +3,24 @@
 // Ask's states besides a normal answer: a failure that says what happened
 // and offers the fix, and the first run before any model is set up.
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { handOff } from "@/lib/agents";
 import { api } from "@/lib/bridge";
 import { useCached } from "@/lib/cache";
-import { askWhenOnline, retryLast, setAsk, setAskModel, useSidekick } from "@/lib/store";
+import { askWhenOnline, retryLast, setAsk, setAskModel, useDuskie } from "@/lib/store";
 import type { SetupItem, SetupStatus, Turn } from "@/lib/types";
-import { AGENT_IMAGES } from "../agents/AgentsTab";
-import { useAgentName } from "./Chat";
+
+const PROVIDER_IMAGES: Record<string, string> = {
+  claude_code: "/agents/claude-code.png",
+  codex: "/agents/codex.svg",
+  cursor: "/agents/cursor.png",
+  local: "/agents/ollama.png",
+};
 
 interface Failure {
   title: string;
   detail: string;
-  /** The fix, when there is one Sidekick can do. */
+  /** The fix, when there is one Duskie can do. */
   fix?: { label: string; run: () => Promise<void> };
 }
 
@@ -53,13 +58,13 @@ export function explain(error: string, provider: string | null | undefined): Fai
     const codex = provider === "codex" || /codex/.test(e);
     return {
       title: `${codex ? "Codex" : "Claude Code"} needs an update`,
-      detail: `This version is too old for Sidekick. Run ${codex ? "npm install -g @openai/codex@latest" : "claude update"} in a terminal, then retry.`,
+      detail: `This version is too old for Duskie. Run ${codex ? "npm install -g @openai/codex@latest" : "claude update"} in a terminal, then retry.`,
     };
   }
   if (/no model found|pull a model|ollama pull/.test(e)) {
     return {
       title: "No local model downloaded yet",
-      detail: "Ollama is running but has no chat model yet. Sidekick downloads one that suits this PC.",
+      detail: "Ollama is running but has no chat model yet. Duskie downloads one that suits this PC.",
       fix: { label: "Download it", run: () => api.setupRun("ollama_chat") },
     };
   }
@@ -76,13 +81,13 @@ export function explain(error: string, provider: string | null | undefined): Fai
   if (/did not answer in|took over \d+ minutes/.test(e)) {
     return {
       title: "That model got stuck",
-      detail: "Sidekick stopped it and tried the others. Try again, or pick a different model.",
+      detail: "Duskie stopped it and tried the others. Try again, or pick a different model.",
     };
   }
   if (/claude code usage limit/.test(e)) {
     return {
       title: "Claude Code's usage is used up",
-      detail: "Sidekick tried your other models too. Ask the model on this PC, or try again once it resets.",
+      detail: "Duskie tried your other models too. Ask the model on this PC, or try again once it resets.",
       fix: {
         label: "Ask the local model",
         run: async () => {
@@ -106,12 +111,12 @@ export function explain(error: string, provider: string | null | undefined): Fai
     };
   }
   if (/no ai provider|no ai set up/.test(e)) {
-    return { title: "No AI is set up yet", detail: "Pick how Sidekick answers below." };
+    return { title: "No AI is set up yet", detail: "Pick how Duskie answers below." };
   }
   if (/timed out|dns|network|offline|internet/.test(e)) {
     return {
       title: "The internet is not reachable",
-      detail: "The answer needs the web. Sidekick can ask again when you are back online.",
+      detail: "The answer needs the web. Duskie can ask again when you are back online.",
       fix: { label: "Ask when I'm back online", run: async () => askWhenOnline() },
     };
   }
@@ -120,9 +125,8 @@ export function explain(error: string, provider: string | null | undefined): Fai
 
 /** A failed answer: what happened, the fix (Enter), the agent (Ctrl Enter)
  * and Retry (Alt T). */
-export function FailureCard({ turn, turns }: { turn: Turn; turns: Turn[] }) {
+export function FailureCard({ turn }: { turn: Turn }) {
   const f = explain(turn.error ?? "", turn.provider);
-  const agent = useAgentName();
   const [busy, setBusy] = useState<string | null>(null);
   const fix = f.fix;
   const runFix = useRef<() => void>(() => undefined);
@@ -148,10 +152,6 @@ export function FailureCard({ turn, turns }: { turn: Turn; turns: Turn[] }) {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
-  const toAgent = () => {
-    const messages = turns.filter((t) => !t.error && t.content.trim()).map(({ role, content }) => ({ role, content }));
-    void handOff(messages, f.title);
-  };
   return (
     <div className="ak-body">
       <div className="ak-err ak-in" role="alert">
@@ -162,11 +162,6 @@ export function FailureCard({ turn, turns }: { turn: Turn; turns: Turn[] }) {
         {fix && (
           <button type="button" disabled={!!busy} onClick={() => runFix.current()} className="ak-chip primary chip">
             {fix.label} <kbd>Enter</kbd>
-          </button>
-        )}
-        {agent && turn.provider !== "claude_code" && turn.provider !== "codex" && (
-          <button type="button" onClick={toAgent} className="ak-chip chip">
-            Ask {agent} instead <kbd>Ctrl Enter</kbd>
           </button>
         )}
         <button type="button" onClick={() => retryLast()} className="ak-chip chip">
@@ -258,7 +253,7 @@ export function FirstRun() {
   return (
     <div className="ak-body ak-in">
       <div className="grid gap-1 px-1">
-        <p className="text-[14.5px] font-semibold">Choose how Sidekick answers</p>
+        <p className="text-[14.5px] font-semibold">Choose how Duskie answers</p>
         <p className="text-[13px] text-[rgb(235_235_245/0.6)]">
           Apps, files and commands work already. Pick one to answer questions too; you can add more later.
         </p>
@@ -266,9 +261,9 @@ export function FirstRun() {
       <div className="grid gap-1.5">
         {options.map((o) => (
           <div key={o.id} className={`ak-opt ${o.recommended && !pcReady ? "rec" : ""}`}>
-            {AGENT_IMAGES[o.id] ? (
+            {PROVIDER_IMAGES[o.id] ? (
               <span className="oi oi-pic" aria-hidden="true">
-                <img src={AGENT_IMAGES[o.id]} alt="" draggable={false} />
+                <Image src={PROVIDER_IMAGES[o.id]} alt="" width={18} height={18} draggable={false} />
               </span>
             ) : (
               <span className="oi">{o.title.slice(0, 1)}</span>
@@ -294,5 +289,5 @@ export function FirstRun() {
 
 /** "Offline" at the start of the context line while the internet is gone. */
 export function useOffline(): boolean {
-  return !useSidekick((s) => s.online);
+  return !useDuskie((s) => s.online);
 }

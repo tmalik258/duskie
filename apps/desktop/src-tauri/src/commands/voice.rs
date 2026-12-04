@@ -19,8 +19,8 @@ pub fn voice_cancel_download(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn voice_listen(app: AppHandle) -> CmdResult<()> {
-    crate::voice::listen(&app)
+pub async fn voice_listen(app: AppHandle) -> CmdResult<()> {
+    super::off_ui(move || crate::voice::listen(&app)).await?
 }
 
 #[tauri::command]
@@ -36,28 +36,37 @@ pub fn voice_welcome(app: AppHandle) -> crate::voice::WelcomeSpeech {
 
 /// Speaks welcome step `step` (Next and Back in the welcome).
 #[tauri::command]
-pub fn voice_welcome_step(app: AppHandle, step: u32) {
-    if !lock(&app.state::<AppState>().settings).onboarded {
-        crate::voice::speak_welcome_step(&app, step);
-    }
+pub async fn voice_welcome_step(app: AppHandle, step: u32) -> CmdResult<()> {
+    super::off_ui(move || {
+        if !lock(&app.state::<AppState>().settings).onboarded {
+            crate::voice::speak_welcome_step(&app, step);
+        }
+    })
+    .await
 }
 
 /// Says a short line, such as "Done. Composio is connected."
 #[tauri::command]
-pub fn voice_say(app: AppHandle, text: String) {
-    let text: String = text.chars().take(200).collect();
-    crate::voice::say_now(&app, &text);
+pub async fn voice_say(app: AppHandle, text: String) -> CmdResult<()> {
+    super::off_ui(move || {
+        let text: String = text.chars().take(200).collect();
+        crate::voice::say_now(&app, &text);
+    })
+    .await
 }
 
 /// Reads one answer aloud, markdown stripped. Stops whatever was speaking.
 #[tauri::command]
-pub fn voice_read(app: AppHandle, text: String) {
-    crate::voice::stop(&app);
-    let plain = plain_text(&text);
-    let text: String = plain.chars().take(4000).collect();
-    if !text.trim().is_empty() {
-        crate::voice::say_now(&app, &text);
-    }
+pub async fn voice_read(app: AppHandle, text: String) -> CmdResult<()> {
+    super::off_ui(move || {
+        crate::voice::stop(&app);
+        let plain = plain_text(&text);
+        let text: String = plain.chars().take(4000).collect();
+        if !text.trim().is_empty() {
+            crate::voice::say_now(&app, &text);
+        }
+    })
+    .await
 }
 
 /// Answer text as it should sound: no markdown marks, code or link targets.
@@ -115,4 +124,10 @@ pub async fn voice_test(app: AppHandle) -> CmdResult<()> {
     tauri::async_runtime::spawn_blocking(move || crate::voice::test(&app))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// A key was pressed in Ask; keeps the mic closed while the user types.
+#[tauri::command]
+pub fn voice_typing(app: AppHandle, has_text: bool) {
+    crate::voice::note_typing(&app, has_text);
 }

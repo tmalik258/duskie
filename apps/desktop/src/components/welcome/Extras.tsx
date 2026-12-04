@@ -3,31 +3,27 @@
 // The last welcome step: voice, quiet Windows, and launch on login.
 
 import { useState } from "react";
-import { api } from "@/lib/bridge";
 import { useDnd } from "@/lib/hooks";
-import { updateSettings, useAssistantName, useSidekick } from "@/lib/store";
+import { updateSettings, useAssistantName, useDuskie } from "@/lib/store";
 import { WelcomeChoice } from "./WelcomeChoice";
 
 export function Extras() {
-  const settings = useSidekick((s) => s.settings);
-  const dnd = useDnd({ autoEnable: true });
+  const settings = useDuskie((s) => s.settings);
+  const dnd = useDnd();
   const name = useAssistantName();
   return (
     <div className="flex flex-col gap-2.5 text-[13px]">
       <WelcomeChoice
-        title="Talk to me"
-        hint={`Say "Hey ${name}". Downloads about 205 MB of speech models once; all on this PC.`}
-        on={settings.voice.enabled}
-        onChange={(enabled) => {
-          void updateSettings({ voice: { ...settings.voice, enabled } });
-          if (enabled) void api.voiceDownload();
+        title="Wake word"
+        hint={`Say "Hey ${name}" to open Ask. The mic button also works with this off.`}
+        on={settings.voice.enabled && settings.voice.wakeWord}
+        onChange={(wakeWord) => {
+          void updateSettings({ voice: { ...settings.voice, wakeWord, enabled: wakeWord || settings.voice.enabled } });
         }}
       />
       <WelcomeChoice
-        title="Keep Windows quiet"
-        hint={
-          dnd.busy ? "Switching..." : "Do Not Disturb is on — I show what matters up here, not two alerts for one ping."
-        }
+        title="Windows Do Not Disturb"
+        hint={dnd.busy ? "Switching..." : "Quiet Windows notifications until you turn this off."}
         on={dnd.on}
         onChange={(want) => {
           if (!dnd.busy) dnd.set(want);
@@ -49,10 +45,10 @@ export function Extras() {
 
 /** Call me something else: the name, and "Hey <name>" to talk. */
 function Rename() {
-  const saved = useSidekick((s) => s.settings.assistantName);
+  const saved = useDuskie((s) => s.settings.assistantName);
   const [draft, setDraft] = useState(saved);
   const save = () => {
-    const v = draft.trim() || "Sidekick";
+    const v = draft.trim() || "Duskie";
     if (v !== saved) void updateSettings({ assistantName: v });
   };
   return (

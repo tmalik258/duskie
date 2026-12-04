@@ -11,7 +11,7 @@ pub async fn ai_status(app: AppHandle) -> Vec<ai::ProviderStatus> {
 pub fn ai_chat(
     app: AppHandle,
     id: String,
-    messages: Vec<sidekick_ai::Message>,
+    messages: Vec<duskie_ai::Message>,
     attach: ai::Attach,
     local_only: bool,
 ) {
@@ -25,198 +25,6 @@ pub async fn editors_list(app: AppHandle) -> crate::editors::Editors {
     tauri::async_runtime::spawn_blocking(move || crate::editors::list(&app))
         .await
         .unwrap_or_default()
-}
-
-/// The installed agent used most in a project, from `agent:{project}`.
-fn usual_agent(
-    app: &AppHandle,
-    key: &str,
-    settings: &sidekick_core::Settings,
-) -> Option<crate::agents::Agent> {
-    let counts = lock(&app.state::<AppState>().storage)
-        .choice_counts(key)
-        .unwrap_or_default();
-    let mut used: Vec<(String, u32)> = counts.into_iter().collect();
-    used.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-    used.iter()
-        .filter_map(|(id, _)| crate::agents::Agent::from_id(id))
-        .find(|a| a.resolve(settings).is_some())
-}
-
-/// The agent you usually use in this project, for the agent picker.
-#[tauri::command]
-pub async fn agent_usual(app: AppHandle, path: String) -> Option<String> {
-    off_ui(move || {
-        let project = std::path::Path::new(&path)
-            .file_name()?
-            .to_string_lossy()
-            .into_owned();
-        let settings = lock(&app.state::<AppState>().settings).clone();
-        usual_agent(&app, &format!("agent:{project}"), &settings).map(|a| a.id().to_owned())
-    })
-    .await
-    .ok()
-    .flatten()
-}
-
-/// Starts Claude Code or Codex in a project, inside the island.
-#[tauri::command]
-pub async fn agent_start(
-    app: AppHandle,
-    agent: String,
-    path: String,
-    prompt: String,
-    mode: crate::sessions::Mode,
-    model: Option<String>,
-    effort: Option<String>,
-) -> CmdResult<crate::sessions::Started> {
-    // The agent you use for this project is remembered and picked next
-    // time you do not name one.
-    let project = std::path::Path::new(&path)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let key = format!("agent:{project}");
-    let settings = lock(&app.state::<AppState>().settings).clone();
-    let agent = match crate::agents::Agent::from_id(&agent) {
-        Some(a) => a,
-        None => usual_agent(&app, &key, &settings)
-            .or_else(|| crate::agents::chosen(&settings))
-            .ok_or(
-                "Install Claude Code, Codex, GitHub Copilot CLI or Cursor first (Settings > AI).",
-            )?,
-    };
-    if !project.is_empty() && settings.learning {
-        let ts = chrono::Utc::now().to_rfc3339();
-        let _ = lock(&app.state::<AppState>().storage).record_choice(&key, agent.id(), &ts);
-    }
-    crate::sessions::start_tuned(
-        &app,
-        agent,
-        std::path::Path::new(&path),
-        &prompt,
-        mode,
-        model,
-        effort,
-    )
-    .await
-}
-
-/// Continues an Ask conversation in Claude Code or Codex, inside the island.
-#[tauri::command]
-pub async fn agent_handoff(
-    app: AppHandle,
-    messages: Vec<sidekick_ai::Message>,
-    reason: Option<String>,
-) -> CmdResult<crate::sessions::Started> {
-    let settings = lock(&app.state::<AppState>().settings).clone();
-    let agent = crate::agents::chosen(&settings)
-        .ok_or("Install Claude Code or Codex first (Settings > AI).")?;
-    let dir = crate::agents::write_handoff(&app, &messages, reason.as_deref())?;
-    crate::sessions::start(
-        &app,
-        agent,
-        &dir,
-        crate::agents::HANDOFF_PROMPT,
-        crate::sessions::Mode::Ask,
-    )
-    .await
-}
-
-/// A follow-up, or a steer while it works.
-#[tauri::command]
-pub async fn agent_send(app: AppHandle, id: String, text: String) -> CmdResult<()> {
-    tauri::async_runtime::spawn_blocking(move || crate::sessions::send(&app, &id, &text))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-/// Carries on a session that ended or was cut off by a restart.
-#[tauri::command]
-pub async fn agent_resume(app: AppHandle, id: String) -> CmdResult<()> {
-    tauri::async_runtime::spawn_blocking(move || crate::sessions::resume(&app, &id))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-/// How many files rewinding to before message `index` would put back.
-#[tauri::command]
-pub async fn agent_rewind_preview(id: String, index: usize) -> CmdResult<usize> {
-    tauri::async_runtime::spawn_blocking(move || crate::sessions::rewind_preview(&id, index))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-/// Puts the project back to before message `index`.
-#[tauri::command]
-pub async fn agent_rewind(id: String, index: usize) -> CmdResult<usize> {
-    tauri::async_runtime::spawn_blocking(move || crate::sessions::rewind(&id, index))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-/// Files in the session's project for @ in the composer.
-#[tauri::command]
-pub async fn agent_files(id: String, query: String) -> Vec<String> {
-    tauri::async_runtime::spawn_blocking(move || crate::sessions::files(&id, &query))
-        .await
-        .unwrap_or_default()
-}
-
-/// Opens the session's project in the user's editor ("Open in Cursor").
-#[tauri::command]
-pub async fn agent_open_editor(app: AppHandle, id: String) -> CmdResult<()> {
-    let path = crate::sessions::project(&id).ok_or("That session is gone.")?;
-    crate::state::executor(&app.state::<AppState>())
-        .run("open_in_editor", &serde_json::json!({ "path": path }))
-        .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-}
-
-/// Commands for / in the composer.
-#[tauri::command]
-pub fn agent_commands(id: String) -> Vec<crate::sessions::SlashCommand> {
-    crate::sessions::commands(&id)
-}
-
-#[tauri::command]
-pub fn agent_stop(id: String) {
-    crate::sessions::stop(&id);
-}
-
-#[tauri::command]
-pub fn agent_answer(question: String, answer: crate::sessions::Answer) -> CmdResult<()> {
-    crate::sessions::answer(&question, answer)
-}
-
-/// What the session changed, by file and hunk.
-#[tauri::command]
-pub async fn agent_changes(id: String) -> CmdResult<Vec<crate::review::FileChange>> {
-    tauri::async_runtime::spawn_blocking(move || crate::sessions::changes(&id))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-/// Undoes one hunk, one file, or everything (no path).
-#[tauri::command]
-pub async fn agent_undo(id: String, path: Option<String>, hunk: Option<usize>) -> CmdResult<()> {
-    tauri::async_runtime::spawn_blocking(move || crate::sessions::undo(&id, path.as_deref(), hunk))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub fn agent_close(id: String) {
-    crate::sessions::close(&id);
-}
-
-/// Carries on in the CLI itself, in a terminal.
-#[tauri::command]
-pub async fn agent_terminal(app: AppHandle, id: String) -> CmdResult<()> {
-    tauri::async_runtime::spawn_blocking(move || crate::sessions::open_terminal(&app, &id))
-        .await
-        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -242,15 +50,22 @@ pub fn timings_recent(app: AppHandle) -> Vec<crate::timings::Timing> {
 
 /// Turns the island into Ask mode, optionally with a prompt.
 #[tauri::command]
-pub fn ask_open(app: AppHandle, prompt: Option<String>, ask: bool) {
-    ask::open(
-        &app,
-        ask::Open {
-            prompt,
-            ask,
-            ..Default::default()
-        },
-    );
+pub async fn ask_open(app: AppHandle, prompt: Option<String>, ask: bool) {
+    // Opening Ask reads the clipboard before taking focus.
+    if let Err(err) = tauri::async_runtime::spawn_blocking(move || {
+        ask::open(
+            &app,
+            ask::Open {
+                prompt,
+                ask,
+                ..Default::default()
+            },
+        );
+    })
+    .await
+    {
+        log::error!("could not open Ask: {err}");
+    }
 }
 
 /// Shows welcome when the island is ready and onboarding is not done yet.
@@ -288,17 +103,6 @@ pub async fn ai_run_proposal(app: AppHandle, id: String) -> CmdResult<crate::ask
     crate::ask_tools::run_proposal(&app, &id).await
 }
 
-/// Opens the coding agent (Claude Code or Codex) in a terminal with this
-/// conversation, to finish what the local model could not. Returns its name.
-#[tauri::command]
-pub async fn ai_handoff(
-    app: AppHandle,
-    messages: Vec<sidekick_ai::Message>,
-    reason: Option<String>,
-) -> CmdResult<String> {
-    crate::agents::hand_off(&app, &messages, reason.as_deref()).await
-}
-
 /// Opens a file, folder or web link from an answer (a clicked link).
 /// Programs are never started this way.
 #[tauri::command]
@@ -306,21 +110,9 @@ pub async fn ai_open_link(app: AppHandle, target: String) -> CmdResult<String> {
     crate::ask_tools::open_target(&app, &target).await
 }
 
-/// Which coding agents are installed and which one gets handoffs.
-#[tauri::command]
-pub async fn agents_status(app: AppHandle) -> CmdResult<crate::agents::Agents> {
-    // Looks for the CLIs on PATH: off the UI thread.
-    tauri::async_runtime::spawn_blocking(move || {
-        let settings = lock(&app.state::<AppState>().settings).clone();
-        crate::agents::status(&settings)
-    })
-    .await
-    .map_err(|e| e.to_string())
-}
-
 /// Recent Ask conversations, newest first.
 #[tauri::command]
-pub async fn chats_list(app: AppHandle) -> CmdResult<Vec<sidekick_core::ChatSummary>> {
+pub async fn chats_list(app: AppHandle) -> CmdResult<Vec<duskie_core::ChatSummary>> {
     tauri::async_runtime::spawn_blocking(move || {
         lock(&app.state::<AppState>().storage)
             .recent_chats(30)
@@ -348,7 +140,7 @@ pub async fn chat_get(app: AppHandle, id: String) -> CmdResult<serde_json::Value
 fn mask_strings(v: &mut serde_json::Value) {
     match v {
         serde_json::Value::String(s) => {
-            if let std::borrow::Cow::Owned(m) = sidekick_sensors::classify::mask(s) {
+            if let std::borrow::Cow::Owned(m) = duskie_sensors::classify::mask(s) {
                 *s = m;
             }
         }
@@ -367,7 +159,7 @@ pub async fn chat_save(
 ) -> CmdResult<()> {
     // Masking and writing a long chat after every answer: off the UI thread.
     tauri::async_runtime::spawn_blocking(move || {
-        let title: String = sidekick_sensors::classify::mask(title.trim())
+        let title: String = duskie_sensors::classify::mask(title.trim())
             .chars()
             .take(80)
             .collect();
@@ -425,11 +217,11 @@ fn split_local_models(models: Vec<String>, reachable: bool) -> LocalModels {
     let mut vision = Vec::new();
     let mut embed = Vec::new();
     for m in models {
-        if sidekick_ai::is_embedding_model(&m) {
+        if duskie_ai::is_embedding_model(&m) {
             embed.push(m);
-        } else if sidekick_ai::is_vision_model(&m) {
+        } else if duskie_ai::is_vision_model(&m) {
             vision.push(m);
-        } else if sidekick_ai::is_chat_model(&m) {
+        } else if duskie_ai::is_chat_model(&m) {
             chat.push(m);
         }
     }
@@ -487,7 +279,7 @@ pub async fn app_launch(
             .map_err(|e| e.to_string());
     }
     let _ = app;
-    tauri::async_runtime::spawn_blocking(move || sidekick_actions::pc::launch_app_id(&id))
+    tauri::async_runtime::spawn_blocking(move || duskie_actions::pc::launch_app_id(&id))
         .await
         .map_err(|e| e.to_string())?
         .map(|_| ())
@@ -499,7 +291,7 @@ pub async fn app_launch(
 #[tauri::command]
 pub async fn windows_settings_open(page: String) -> CmdResult<()> {
     tauri::async_runtime::spawn_blocking(move || {
-        sidekick_actions::pc::control("open_settings", None, Some(&page))
+        duskie_actions::pc::control("open_settings", None, Some(&page))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -526,7 +318,7 @@ pub async fn pc_switch(name: String, on: bool) -> CmdResult<String> {
         return Err(format!("{name} is not a switch"));
     }
     let what = format!("{name}_{}", if on { "on" } else { "off" });
-    tauri::async_runtime::spawn_blocking(move || sidekick_actions::pc::control(&what, None, None))
+    tauri::async_runtime::spawn_blocking(move || duskie_actions::pc::control(&what, None, None))
         .await
         .map_err(|e| e.to_string())?
         .map(|o| o.message)
@@ -574,195 +366,5 @@ pub async fn file_open(
     exec.run(action, &serde_json::json!({ "path": path }))
         .await
         .map(|_| FileOpenResult { opened: true })
-        .map_err(|e| e.to_string())
-}
-
-/// Memory an agent session uses, in bytes (None once it stopped).
-#[tauri::command]
-pub async fn agent_memory(id: String) -> Option<u64> {
-    // Walks every process on the PC: never on the UI thread.
-    tauri::async_runtime::spawn_blocking(move || crate::sessions::memory(&id))
-        .await
-        .ok()
-        .flatten()
-}
-
-/// The model and thinking for one session, from its chat box.
-#[tauri::command]
-pub fn agent_tune(id: String, model: Option<String>, effort: Option<String>) {
-    crate::sessions::tune(&id, model, effort);
-}
-
-#[tauri::command]
-pub fn agent_set_mode(id: String, mode: crate::sessions::Mode) -> CmdResult<()> {
-    crate::sessions::set_mode(&id, mode)
-}
-
-#[tauri::command]
-pub fn agent_control(id: String, method: String) -> CmdResult<()> {
-    crate::sessions::control(&id, &method)
-}
-
-#[tauri::command]
-pub fn agent_project(id: String) -> CmdResult<String> {
-    crate::sessions::project(&id)
-        .map(|p| p.to_string_lossy().into_owned())
-        .ok_or("That session is gone.".into())
-}
-
-#[tauri::command]
-pub fn agent_reviews(id: String) -> Vec<crate::sessions::reviews::ReviewTurn> {
-    crate::sessions::reviews::list(&id)
-}
-
-#[tauri::command]
-pub async fn agent_review_decide(
-    id: String,
-    turn: String,
-    path: Option<String>,
-    hunk: Option<usize>,
-    accept: bool,
-) -> CmdResult<()> {
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::sessions::reviews::decide(&id, &turn, path.as_deref(), hunk, accept)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// Finish a session that ran in its own worktree: merge it back.
-#[tauri::command]
-pub async fn agent_finish(id: String) -> CmdResult<String> {
-    tauri::async_runtime::spawn_blocking(move || crate::sessions::finish(&id))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-/// Chats started in Cursor, for the Agents list.
-#[tauri::command]
-pub async fn cursor_chats() -> Vec<crate::cursor_chats::CursorChat> {
-    tauri::async_runtime::spawn_blocking(|| crate::cursor_chats::list(10))
-        .await
-        .unwrap_or_default()
-}
-
-/// Opens a Cursor chat's project in Cursor ("Open in Cursor").
-#[tauri::command]
-pub async fn cursor_open(app: AppHandle, path: String) -> CmdResult<()> {
-    if !std::path::Path::new(&path).is_dir() {
-        return Err("That project folder is gone.".into());
-    }
-    if let Ok(cursor) = which::which("cursor") {
-        let mut cmd = tokio::process::Command::new(cursor);
-        cmd.arg(&path);
-        crate::agents::hide_console(&mut cmd);
-        return cmd.spawn().map(|_| ()).map_err(|e| e.to_string());
-    }
-    crate::state::executor(&app.state::<AppState>())
-        .run(
-            "open_in_editor",
-            &serde_json::json!({ "path": path, "editor": "cursor" }),
-        )
-        .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-}
-
-/// The Repos list in Agents.
-#[tauri::command]
-pub async fn repos_overview(app: AppHandle, fresh: bool) -> crate::github::Overview {
-    crate::github::overview(&app, fresh).await
-}
-
-/// Pull from the Repos list: fast-forward only, stashing when asked.
-#[tauri::command]
-pub async fn repo_pull(path: String, stash: bool) -> CmdResult<String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        sidekick_actions::dev::pull(std::path::Path::new(&path), stash)
-            .map(|o| o.message)
-            .map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// The update the island is walking through: what still clashes.
-#[tauri::command]
-pub async fn merge_state(path: String) -> CmdResult<sidekick_actions::dev::MergeState> {
-    tauri::async_runtime::spawn_blocking(move || {
-        sidekick_actions::dev::merge_state(std::path::Path::new(&path)).map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// Solves one clashing file with "mine", "theirs" or "both".
-#[tauri::command]
-pub async fn merge_keep(path: String, file: String, side: String) -> CmdResult<()> {
-    tauri::async_runtime::spawn_blocking(move || {
-        sidekick_actions::dev::merge_keep(std::path::Path::new(&path), &file, &side)
-            .map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// Finish update or Undo update. A finished one goes in the history with Undo.
-#[tauri::command]
-pub async fn merge_end(
-    app: AppHandle,
-    path: String,
-    finish: bool,
-) -> CmdResult<crate::suggestions::ActionResult> {
-    let repo = path.clone();
-    let out = tauri::async_runtime::spawn_blocking(move || {
-        let p = std::path::Path::new(&repo);
-        if finish {
-            sidekick_actions::dev::merge_finish(p)
-        } else {
-            sidekick_actions::dev::merge_undo(p)
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())?;
-    let undo_path = finish.then(|| out.path.clone()).flatten();
-    let record = ActionRecord {
-        id: 0,
-        ts: chrono::Utc::now().to_rfc3339(),
-        skill_id: "dev.base_moved".into(),
-        action: "git_update_branch".into(),
-        label: if finish {
-            "Finish update"
-        } else {
-            "Undo update"
-        }
-        .into(),
-        ok: true,
-        message: out.message.clone(),
-        auto: false,
-        undo_path,
-        undone: false,
-    };
-    let undo_id = lock(&app.state::<AppState>().storage)
-        .log_action(&record)
-        .ok()
-        .filter(|_| record.undo_path.is_some());
-    Ok(crate::suggestions::ActionResult {
-        ok: true,
-        message: out.message,
-        path: None,
-        auto: false,
-        undo_id,
-    })
-}
-
-/// Opens a repo in the user's editor.
-#[tauri::command]
-pub async fn repo_open(app: AppHandle, path: String) -> CmdResult<()> {
-    crate::state::executor(&app.state::<AppState>())
-        .run("open_in_editor", &serde_json::json!({ "path": path }))
-        .await
-        .map(|_| ())
         .map_err(|e| e.to_string())
 }

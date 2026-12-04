@@ -2,33 +2,34 @@
 
 // Settings mode: the island grows into the settings page, under the same
 // tab row as Ask. Esc or clicking elsewhere closes it; Ctrl Tab or a tab
-// goes back to Ask, Agents, Repos or History.
+// goes back to Ask or History.
 
 import { useEffect } from "react";
-import { type AskTab, activeCount, setTab, useAgents } from "@/lib/agents";
+import { setTab } from "@/lib/ask-tab";
 import { api } from "@/lib/bridge";
 import { useAltHeld } from "@/lib/hooks";
 import { PANEL_MAX_HEIGHT } from "@/lib/islandSize";
-import { setAsk, useSidekick } from "@/lib/store";
+import { REDESIGN_SETTINGS } from "@/lib/redesign-layout";
+import { setAsk } from "@/lib/store";
+import { useRedesign } from "@/lib/use-redesign";
 import { nextTab, type PanelTab, PanelTabs } from "./PanelTabs";
 import { SettingsPanel } from "./SettingsPanel";
 
 function leave(tab: PanelTab) {
   if (tab === "settings") return;
-  setTab(tab as AskTab);
+  setTab(tab);
   setAsk({ view: "ask" });
 }
 
 export function IslandSettings() {
-  const coder = useSidekick((s) => s.settings.codes !== false);
-  const working = useAgents((s) => activeCount(s.sessions));
+  const redesign = useRedesign();
   const alt = useAltHeld();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key === "Tab") {
         e.preventDefault();
-        leave(nextTab("settings", coder, e.shiftKey));
+        leave(nextTab("settings", e.shiftKey));
         return;
       }
       if (e.altKey && !e.ctrlKey && e.key.toLowerCase() === "h") {
@@ -44,11 +45,19 @@ export function IslandSettings() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [coder]);
+  }, []);
 
+  const maxH = redesign ? `${REDESIGN_SETTINGS.height}px` : PANEL_MAX_HEIGHT;
   return (
-    <div className="ak !flex min-h-0 flex-col" style={{ maxHeight: PANEL_MAX_HEIGHT }}>
-      <PanelTabs current="settings" onPick={leave} coder={coder} working={working} alt={alt} />
+    <div
+      className="ak !flex min-h-0 flex-col"
+      style={{
+        maxHeight: maxH,
+        width: redesign ? REDESIGN_SETTINGS.width - 24 : undefined,
+      }}
+      data-redesign={redesign || undefined}
+    >
+      <PanelTabs current="settings" onPick={leave} alt={alt} />
       <SettingsPanel />
     </div>
   );

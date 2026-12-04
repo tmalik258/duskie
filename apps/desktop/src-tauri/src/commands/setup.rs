@@ -14,7 +14,7 @@ pub struct BrowserInfo {
 pub fn browser_info(state: State<'_, AppState>) -> BrowserInfo {
     BrowserInfo {
         token: state.browser_token.clone(),
-        port: sidekick_sensors::BrowserSensor::DEFAULT_PORT,
+        port: duskie_sensors::BrowserSensor::DEFAULT_PORT,
     }
 }
 
@@ -61,7 +61,7 @@ pub struct ComposioStatus {
     error: Option<String>,
 }
 
-/// Whether Composio is connected, and which of Sidekick's apps are.
+/// Whether Composio is connected, and which of Duskie's apps are.
 #[tauri::command]
 pub async fn composio_status(app: AppHandle) -> ComposioStatus {
     let c = lock(&app.state::<AppState>().settings).composio.clone();
@@ -115,7 +115,6 @@ pub fn composio_import(app: AppHandle) -> CmdResult<Settings> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
-    code_folders: Vec<crate::detect::Folder>,
     search_folders: Vec<crate::detect::Folder>,
     chat_models: Vec<String>,
     embed_models: Vec<String>,
@@ -129,7 +128,7 @@ pub struct Found {
     installable: Vec<crate::setup::SetupItem>,
 }
 
-/// Everything Sidekick can set up on its own, found on this PC.
+/// Everything Duskie can set up on its own, found on this PC.
 #[tauri::command]
 pub async fn setup_detect(app: AppHandle) -> Found {
     let state = app.state::<AppState>();
@@ -142,21 +141,18 @@ pub async fn setup_detect(app: AppHandle) -> Found {
     let mut chat_models = Vec::new();
     let mut embed_models = Vec::new();
     for m in models {
-        if sidekick_ai::is_embedding_model(&m) {
+        if duskie_ai::is_embedding_model(&m) {
             embed_models.push(m);
-        } else if sidekick_ai::is_chat_model(&m) {
+        } else if duskie_ai::is_chat_model(&m) {
             chat_models.push(m);
         }
     }
     let home = dirs::home_dir().unwrap_or_default();
     let claude_json = std::fs::read_to_string(home.join(".claude.json")).unwrap_or_default();
-    let (code_folders, search_folders) = tauri::async_runtime::spawn_blocking(|| {
-        (crate::detect::code_roots(), crate::detect::search_folders())
-    })
-    .await
-    .unwrap_or_default();
+    let search_folders = tauri::async_runtime::spawn_blocking(crate::detect::search_folders)
+        .await
+        .unwrap_or_default();
     Found {
-        code_folders,
         search_folders,
         chat_models,
         embed_models,
@@ -183,7 +179,6 @@ pub async fn setup_detect(app: AppHandle) -> Found {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
-    code_folders: Vec<String>,
     search_folders: Vec<String>,
     chat_model: Option<String>,
     claude_hooks: bool,
@@ -199,10 +194,6 @@ pub struct Plan {
 pub async fn setup_apply(app: AppHandle, plan: Plan) -> CmdResult<Vec<String>> {
     let mut done = Vec::new();
     let mut settings = lock(&app.state::<AppState>().settings).clone();
-    if !plan.code_folders.is_empty() {
-        settings.code_folders = plan.code_folders;
-        done.push("Code folders set".to_owned());
-    }
     if !plan.search_folders.is_empty() {
         settings.index_folders = plan.search_folders;
         done.push("Search folders set".to_owned());
@@ -218,12 +209,12 @@ pub async fn setup_apply(app: AppHandle, plan: Plan) -> CmdResult<Vec<String>> {
         let _ = crate::voice::download(&app);
     }
     if plan.claude_hooks {
-        crate::claude_config::add_hooks()?;
+        claude_add_hooks(app.clone())?;
         done.push("Claude Code hooks added".to_owned());
     }
     if plan.claude_mcp {
         claude_add_mcp(app.clone()).await?;
-        done.push("Sidekick tools added to Claude Code".to_owned());
+        done.push("Duskie tools added to Claude Code".to_owned());
     }
     if !plan.install.is_empty() {
         done.extend(crate::setup::run_many(&app, &plan.install).await?);
@@ -241,13 +232,24 @@ pub async fn setup_apply(app: AppHandle, plan: Plan) -> CmdResult<Vec<String>> {
     Ok(done)
 }
 
-/// Adds Sidekick's hooks to Claude Code's settings (backed up first).
-#[tauri::command]
-pub fn claude_add_hooks() -> CmdResult<Option<String>> {
-    crate::claude_config::add_hooks().map(|b| b.map(|p| p.display().to_string()))
+fn enable_coding_alerts(app: &AppHandle) -> CmdResult<()> {
+    let mut settings = lock(&app.state::<AppState>().settings).clone();
+    if !settings.sensor_enabled("claude_code") {
+        settings.sensors.insert("claude_code".into(), true);
+        super::apply_settings(app, settings)?;
+    }
+    Ok(())
 }
 
-/// Adds Sidekick's MCP server to Claude Code with `claude mcp add`.
+/// Adds Duskie's hooks to Claude Code's settings (backed up first).
+#[tauri::command]
+pub fn claude_add_hooks(app: AppHandle) -> CmdResult<Option<String>> {
+    let backup = crate::claude_config::add_hooks()?;
+    enable_coding_alerts(&app)?;
+    Ok(backup.map(|p| p.display().to_string()))
+}
+
+/// Adds Duskie's MCP server to Claude Code with `claude mcp add`.
 #[tauri::command]
 pub async fn claude_add_mcp(app: AppHandle) -> CmdResult<()> {
     let state = app.state::<AppState>();
@@ -261,15 +263,17 @@ pub async fn claude_add_mcp(app: AppHandle) -> CmdResult<()> {
     crate::claude_config::add_mcp(&claude, &url, &state.mcp_token).await
 }
 
-/// Adds Sidekick's notify script to Codex, so the island hears when a turn
+/// Adds Duskie's notify script to Codex, so the island hears when a turn
 /// is done. Returns the backup of Codex's settings, if one was made.
 #[tauri::command]
 pub fn codex_add_notify(app: AppHandle) -> CmdResult<Option<String>> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    crate::codex_config::add_notify(&dir).map(|b| b.map(|p| p.display().to_string()))
+    let backup = crate::codex_config::add_notify(&dir)?;
+    enable_coding_alerts(&app)?;
+    Ok(backup.map(|p| p.display().to_string()))
 }
 
-/// Adds Sidekick's MCP server to Codex's settings.
+/// Adds Duskie's MCP server to Codex's settings.
 #[tauri::command]
 pub fn codex_add_mcp(state: State<'_, AppState>) -> CmdResult<Option<String>> {
     let url = format!("http://127.0.0.1:{}/mcp", crate::mcp::PORT);

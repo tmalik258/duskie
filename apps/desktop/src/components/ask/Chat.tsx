@@ -3,15 +3,14 @@
 // The conversation: turns, live steps, the streamed answer, retry and handoff.
 
 import { useEffect, useRef, useState } from "react";
-import { handOff } from "@/lib/agents";
 import { api } from "@/lib/bridge";
 import { useCached } from "@/lib/cache";
 import { useNow } from "@/lib/hooks";
 import { Markdown } from "@/lib/markdown";
 import { extractChoices, splitOptions } from "@/lib/options";
 import { useReveal } from "@/lib/reveal";
-import { askAgain, askWhenOnline, retryLast, setAsk, setAskModel, thinkHarder, useSidekick } from "@/lib/store";
-import { type Agents, type AiSettings, PROVIDER_LABELS, type ProviderStatus, type Turn } from "@/lib/types";
+import { askAgain, askWhenOnline, retryLast, setAsk, setAskModel, thinkHarder, useDuskie } from "@/lib/store";
+import { type AiSettings, PROVIDER_LABELS, type ProviderStatus, type Turn } from "@/lib/types";
 import { Tip } from "../Tip";
 import { AnswerOptions, Proposals, pendingCount } from "./Proposals";
 import { FailureCard } from "./States";
@@ -42,8 +41,8 @@ export function AddSkill({ yaml }: { yaml: string }) {
 }
 
 export function Chat({ turns }: { turns: Turn[] }) {
-  const skillMode = useSidekick((s) => s.chatSkill);
-  const ai = useSidekick((s) => s.settings.ai);
+  const skillMode = useDuskie((s) => s.chatSkill);
+  const ai = useDuskie((s) => s.settings.ai);
   const last = turns.at(-1);
   // A reply that is only chips (a weak model copying its instructions) is no answer.
   const blank = (t: Turn) => !t.streaming && !t.error && !extractChoices(t.content).body.trim();
@@ -103,7 +102,7 @@ export function Chat({ turns }: { turns: Turn[] }) {
               </p>
             )}
             {t.error && isLast && !t.streaming ? (
-              <FailureCard turn={t} turns={turns} />
+              <FailureCard turn={t} />
             ) : (
               t.error && <p className="ak-err">{t.error}</p>
             )}
@@ -264,12 +263,6 @@ export function Steps({
   );
 }
 
-/** The coding agent that gets handoffs, or null when neither is installed. */
-export function useAgentName(): string | null {
-  const { data } = useCached<Agents>("agents", api.agentsStatus);
-  return data?.handoff ?? null;
-}
-
 /** Copy, Retry and Think harder under an answer. Who answered and how fast
  * sit behind the info button: hover to peek, click to keep them shown, click
  * again to hide. Keys work on the last answer only. */
@@ -290,7 +283,7 @@ function AnswerActions({
 }) {
   const [copied, setCopied] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const speaking = useSidekick((s) => s.speaking);
+  const speaking = useDuskie((s) => s.speaking);
   const [loading, setLoading] = useState(false);
   const readGen = useRef(0);
   useEffect(() => {
@@ -466,44 +459,6 @@ export function Retry() {
   );
 }
 
-export function Handoff({ turns, reason }: { turns: Turn[]; reason: string | null }) {
-  const [state, setState] = useState<string>("idle");
-  const agent = useAgentName();
-  const local = useSidekick((s) => s.ask?.localOnly ?? false);
-  if (!agent) return null;
-  const go = () => {
-    // Handing off is the opt-in: this chat leaves the PC from here on.
-    if (local) setAsk({ localOnly: false });
-    setState("opening");
-    const messages = turns.filter((t) => !t.error && t.content.trim()).map(({ role, content }) => ({ role, content }));
-    handOff(messages, reason)
-      .then(() => setState("opened"))
-      .catch((e) => setState(String(e)));
-  };
-  if (state === "opened") {
-    return <p className="mt-1.5 text-[12px] text-[rgb(235_235_245/0.62)]">{agent} carries on in the Agents tab.</p>;
-  }
-  return (
-    <div className="mt-1.5 flex flex-col gap-1">
-      {reason && <p className="text-[12px] text-[rgb(235_235_245/0.6)]">Too much for the local model: {reason}.</p>}
-      {local && (
-        <p className="text-[12px] text-[rgb(235_235_245/0.6)]">
-          This chat is on this PC only. Continuing sends it to {agent}.
-        </p>
-      )}
-      <button
-        type="button"
-        disabled={state === "opening"}
-        onClick={go}
-        className={`ak-chip chip self-start disabled:opacity-50 ${reason ? "primary" : ""}`}
-      >
-        {state === "opening" ? "Opening..." : local ? `Allow and continue in ${agent}` : `Continue in ${agent}`}
-      </button>
-      {state !== "idle" && state !== "opening" && <p className="text-[12px] text-[#ffb4ae]">{state}</p>}
-    </div>
-  );
-}
-
 /**
  * The answer fell short: ask the same question with a model the user picks.
  * No model is favoured, and a cloud one only runs when they choose it.
@@ -511,7 +466,7 @@ export function Handoff({ turns, reason }: { turns: Turn[]; reason: string | nul
 function TryAnother({ from }: { from: string }) {
   const [open, setOpen] = useState(false);
   const { data } = useCached<ProviderStatus[]>("ai-status", api.aiStatus);
-  const local = useSidekick((s) => s.ask?.localOnly ?? false);
+  const local = useDuskie((s) => s.ask?.localOnly ?? false);
   const others = (data ?? []).filter((p) => p.available && p.id !== from && p.id !== "semif");
   if (others.length === 0) return null;
   const pick = (p: ProviderStatus) => {
@@ -554,7 +509,7 @@ export function seconds(ms: number): string {
   return ms < 1000 ? `${Math.round(ms / 10) * 10} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
-/** Before the first words: one shimmering line saying what Sidekick is
+/** Before the first words: one shimmering line saying what Duskie is
  * doing, with a timer. */
 export function LiveStep({ step, since }: { step: string | null; since?: number }) {
   const now = useNow(100);
@@ -585,8 +540,8 @@ export function Thinking() {
 
 /** Answered offline: ask again once the internet is back. */
 function OfflineChips() {
-  const online = useSidekick((s) => s.online);
-  const waiting = useSidekick((s) => s.askWhenOnline !== null);
+  const online = useDuskie((s) => s.online);
+  const waiting = useDuskie((s) => s.askWhenOnline !== null);
   useEffect(() => {
     if (online || waiting) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -599,7 +554,7 @@ function OfflineChips() {
     return () => window.removeEventListener("keydown", onKey);
   }, [online, waiting]);
   if (online) return null;
-  if (waiting) return <p className="ak-done">Sidekick asks again as soon as the internet is back.</p>;
+  if (waiting) return <p className="ak-done">Duskie asks again as soon as the internet is back.</p>;
   return (
     <div className="ak-chips">
       <button type="button" onClick={askWhenOnline} className="ak-chip primary chip">

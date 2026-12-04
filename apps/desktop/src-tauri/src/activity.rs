@@ -57,7 +57,7 @@ fn normalize(path: &str) -> String {
     path.replace('\\', "/").to_lowercase()
 }
 
-pub fn exclude_download(app: &AppHandle, event: &sidekick_core::Event) {
+pub fn exclude_download(app: &AppHandle, event: &duskie_core::Event) {
     if event.kind != "browser.download" {
         return;
     }
@@ -87,7 +87,7 @@ pub fn exclude_download(app: &AppHandle, event: &sidekick_core::Event) {
     let _ = app.emit("activity://changed", value);
 }
 
-pub fn download_excluded(event: &sidekick_core::Event) -> bool {
+pub fn download_excluded(event: &duskie_core::Event) -> bool {
     if !matches!(
         event.kind.as_str(),
         "file.download_progress" | "file.download_completed"
@@ -121,11 +121,11 @@ pub fn activity_reconcile(app: AppHandle) -> bool {
         matches!(a.source.as_str(), "action" | "open" | "chat" | "agent")
             && !matches!(a.phase, Phase::Completed | Phase::Failed)
     }) || !lock(&app.state::<crate::state::AppState>().chats).is_empty()
-        || crate::mascot::current(&app) != sidekick_core::MascotState::Working
+        || crate::mascot::current(&app) != duskie_core::MascotState::Working
     {
         return false;
     }
-    crate::mascot::force(&app, sidekick_core::MascotState::Idle);
+    crate::mascot::force(&app, duskie_core::MascotState::Idle);
     drop(registry);
     crate::suggestions::resume(&app);
     true
@@ -370,7 +370,7 @@ impl Drop for Guard {
     }
 }
 
-pub fn observe(app: &AppHandle, event: &sidekick_core::Event) {
+pub fn observe(app: &AppHandle, event: &duskie_core::Event) {
     let p = &event.payload;
     if event.kind == "browser.download" {
         if let Some(path) = p["filename"].as_str() {
@@ -481,70 +481,6 @@ pub fn observe(app: &AppHandle, event: &sidekick_core::Event) {
         );
         metadata(app, &id, None, Some(destination.into()), None);
     }
-}
-
-pub fn agent_event(app: &AppHandle, session: &str, data: &serde_json::Value) {
-    let id = format!("agent:{session}");
-    let kind = data["kind"].as_str().unwrap_or_default();
-    if matches!(kind, "usage" | "session" | "limit") {
-        return;
-    }
-    if kind == "text" && data["text"].as_str().is_none_or(str::is_empty) {
-        return;
-    }
-    let previous = lock(&REGISTRY).entries.get(&id).cloned();
-    if kind == "working"
-        && previous
-            .as_ref()
-            .is_some_and(|a| matches!(a.phase, Phase::Completed | Phase::Failed))
-    {
-        restart(&id);
-    }
-    let phase = match kind {
-        "turn" | "ended" => {
-            if data["error"].is_string() {
-                Phase::Failed
-            } else {
-                Phase::Completed
-            }
-        }
-        "ask" => Phase::AwaitingUser,
-        _ => Phase::Running,
-    };
-    let agent = previous
-        .as_ref()
-        .and_then(|a| a.label.split(" · ").next())
-        .unwrap_or("Agent");
-    let label = if kind == "text" {
-        format!("{agent} · Responding")
-    } else if kind == "step"
-        && data["state"]
-            .as_str()
-            .is_some_and(|state| state != "running")
-    {
-        format!(
-            "{agent} · Step {}",
-            data["state"].as_str().unwrap_or("finished")
-        )
-    } else {
-        data["label"]
-            .as_str()
-            .map(|l| format!("{agent} · {l}"))
-            .unwrap_or_else(|| {
-                previous
-                    .as_ref()
-                    .map_or("Agent is working".into(), |a| a.label.clone())
-            })
-    };
-    // Text, output, tool IDs, and state transitions are substantive. Usage
-    // and repeated status reports are deliberately excluded.
-    let signature = if matches!(kind, "text" | "step" | "plan") {
-        Some(data.to_string())
-    } else {
-        data["error"].as_str().map(str::to_owned)
-    };
-    report(app, &id, "agent", &label, phase, None, None, signature);
-    metadata(app, &id, Some(session.into()), None, None);
 }
 
 pub fn start(app: &AppHandle) {
@@ -675,13 +611,13 @@ mod tests {
         let key = normalize(path);
         lock(&EXCLUDED_DOWNLOADS)
             .insert(key.clone(), chrono::Utc::now().timestamp_millis() + 120_000);
-        let event = sidekick_core::Event::new(
+        let event = duskie_core::Event::new(
             "file.download_progress",
             "downloads",
             serde_json::json!({"destination": "c:\\downloads\\private-activity-test.zip"}),
         );
         assert!(download_excluded(&event));
-        let other = sidekick_core::Event::new(
+        let other = duskie_core::Event::new(
             "file.download_progress",
             "downloads",
             serde_json::json!({"destination": "C:/Downloads/unrelated.zip"}),
