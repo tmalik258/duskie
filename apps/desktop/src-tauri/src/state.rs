@@ -274,8 +274,11 @@ mod tests {
         s.pause = Pause::for_minutes(5, now);
         let g = gate_state(&s, now);
         assert!(g.paused);
-        // clipboard was switched off; everything else defaults on.
-        assert_eq!(g.disabled.into_iter().collect::<Vec<_>>(), ["clipboard"]);
+        // Clipboard was switched off and external coding alerts are opt-in.
+        assert_eq!(
+            g.disabled.into_iter().collect::<Vec<_>>(),
+            ["claude_code", "clipboard"]
+        );
     }
 
     #[test]
