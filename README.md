@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/icon.png" width="140" alt="Duskie icon">
+  <img src="assets/mascot.png" width="140" height="140" alt="Duskie's mascot at idle">
 </p>
 
 <h1 align="center">Duskie</h1>
 
 <p align="center">
-  A proactive desktop companion for Windows.<br>
-  It notices what you are doing and suggests the next step.
+  An open-source desktop companion for Windows.<br>
+  Find apps and files, take quick desktop actions, and use AI when you choose.
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 ## What it is
 
-Duskie lives in a small island at the top of your screen, with a friendly orb for a face. It watches for moments where it can help (a download finishing, a dev server starting, an error on the clipboard, a meeting about to begin) and offers the next useful action. Safe actions can run on their own; everything else waits for one click, and anything destructive always asks.
+Duskie lives in a small island at the top of your screen with an animated mascot. It watches for moments where it can help (a download finishing, a dev server starting, an error on the clipboard, a meeting about to begin) and offers the next useful action. Safe actions can run on their own; everything else waits for one click, and anything destructive always asks.
 
 - **Local-first.** Events, history and settings stay on your PC. AI and online services are only used for what you turn on.
 - **Works without AI.** Rules handle the everyday moments. Add Claude Code, the Anthropic API, Codex or a local model through Ollama for answers, drafts and multi-step tasks.
@@ -185,7 +185,7 @@ Releases are built by GitHub Actions from a version tag; see [docs/releasing.md]
 ```text
 apps/desktop/            Next.js UI (island, Ask mode, settings) + src-tauri (the app)
   src/app/               routes: /island, /settings
-  src/components/        Island, Orb mascot, Ask panel, settings
+  src/components/        Island, Creature mascot, Ask panel, settings
   src/lib/               bridge to Rust, browser mock, store, sounds
   src-tauri/src/         commands, pipeline, island window, tray, updates
 crates/core/             event envelope, bus, mascot state machine, settings, storage
@@ -195,7 +195,7 @@ crates/actions/          built-in actions and detection of installed browsers an
 crates/ai/               AI providers (Claude Code, Codex, local, Anthropic API), router, SemIf decisions
 crates/voice/            Hey Duskie wake word, live speech to text, Supertonic speech
 skills/                  built-in skills
-assets/                  app icon and social preview
+assets/                  app icon, README mascot, and social preview
 ```
 
 ## Contributing
@@ -210,4 +210,4 @@ Credits:
 
 - UI sounds: [SND](https://snd.dev/) by Dentsu Inc. and Starryworks Inc., installed from npm (`snd-lib`) and copied into `apps/desktop/public/sounds` at build time. Free to use; copyright of the audio belongs to the credited sound designers.
 - Interface icons: [Solar](https://www.figma.com/community/file/1166831539721848736) by 480 Design, CC BY 4.0, via Iconify.
-- The orb mascot is drawn with CSS and is original to this project.
+- The WebGL mascot is original to this project. The image above comes from Duskie’s idle animation.
