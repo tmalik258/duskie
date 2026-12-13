@@ -96,6 +96,8 @@ fn card(p: &Promise) -> Proposal {
         skill_id: SKILL.into(),
     };
     Proposal {
+        compact: false,
+        silent: false,
         skill_id: SKILL.into(),
         skill_ids: vec![SKILL.into()],
         title: "You said you would".into(),

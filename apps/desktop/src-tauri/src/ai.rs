@@ -39,8 +39,12 @@ The user sees each step as it runs; write only the result.
 web and read pages for anything current or not on this PC, and link your sources; change volume, brightness or dark \
 mode, Do Not Disturb, the sound output or the screens; switch to or start an app; draft Outlook \
 emails, read or fill Excel sheets and make Word files or PDFs with office. Check pc_status before suggesting a Windows setting, and never \
-offer to turn on what is already on. Do not use a shell or your own file access for this, and never \
+offer to turn on what is already on. Check facts with run (read-only commands such as netstat, ipconfig, ping, Get-*, \
+winget list) instead of guessing; anything that changes the PC goes through propose so the user taps it. Never \
 tell the user to do something a tool can do. Say you cannot only after a tool failed.
+- For why questions (X is not working, slow or not updating), check first (diagnose, app_info, system, run), then give the \
+cause in one line and the fixes as options. Ask for the browser extension only to read or act inside an open tab, \
+and say why in one line; speed, settings and profile questions need no extension.
 - Look things up with tools instead of guessing. Never invent files, dates or facts. Facts \
 about the world (versions, prices, release dates, people, news, specs, laws) go through web_search \
 first, even when you think you know. If you still are not sure, or web search is off, say so in \
@@ -126,12 +130,21 @@ pub(crate) fn local_model(ai: &AiSettings) -> OpenAiCompat {
     )
 }
 
+/// Any cloud model with a key is on.
+pub(crate) fn any_cloud(ai: &AiSettings) -> bool {
+    duskie_ai::CLOUD
+        .iter()
+        .any(|(id, _, _)| cloud_pref(ai, id).is_some_and(|p| p.enabled))
+}
+
 /// Settings for a cloud model reached with an API key.
 pub(crate) fn cloud_pref<'a>(ai: &'a AiSettings, id: &str) -> Option<&'a duskie_core::CloudPref> {
     match id {
         "gemini" => Some(&ai.gemini),
         "groq" => Some(&ai.groq),
         "openrouter" => Some(&ai.openrouter),
+        "openai" => Some(&ai.openai),
+        "xai" => Some(&ai.xai),
         _ => None,
     }
 }
@@ -170,8 +183,7 @@ async fn chat_router(
 ) -> Router {
     let settings = lock(&app.state::<AppState>().settings).clone();
     let ai = &settings.ai;
-    let any_compat =
-        ai.local.enabled || ai.gemini.enabled || ai.groq.enabled || ai.openrouter.enabled;
+    let any_compat = ai.local.enabled || any_cloud(ai);
     let server = if local_only || !any_compat {
         None
     } else {
@@ -206,6 +218,8 @@ pub(crate) fn first_enabled_provider(ai: &AiSettings) -> Option<&str> {
         "gemini" => ai.gemini.enabled,
         "groq" => ai.groq.enabled,
         "openrouter" => ai.openrouter.enabled,
+        "openai" => ai.openai.enabled,
+        "xai" => ai.xai.enabled,
         _ => false,
     })
 }
@@ -225,8 +239,7 @@ pub(crate) fn ask_warm_models(settings: &Settings) -> Vec<String> {
             out.push(vision.to_owned());
         }
     }
-    let need_embed =
-        first == Some("local") || ai.gemini.enabled || ai.groq.enabled || ai.openrouter.enabled;
+    let need_embed = first == Some("local") || any_cloud(ai);
     if need_embed && settings.semantic_search.enabled {
         let embed = settings.semantic_search.model.trim();
         if !embed.is_empty() {
@@ -388,7 +401,7 @@ fn configured(ai: &AiSettings, id: &str) -> bool {
             ai.anthropic.enabled
                 && std::env::var("ANTHROPIC_API_KEY").is_ok_and(|k| !k.trim().is_empty())
         }
-        "gemini" | "groq" | "openrouter" => {
+        "gemini" | "groq" | "openrouter" | "openai" | "xai" => {
             cloud_pref(ai, id).is_some_and(|p| p.enabled)
                 && crate::secrets::get(&key_name(id)).is_some()
         }
@@ -450,6 +463,9 @@ pub struct Attach {
     /// "Think harder": let the model reason before answering.
     #[serde(default)]
     pub think: bool,
+    /// Files attached in the Ask box (saved paths).
+    #[serde(default)]
+    pub files: Vec<String>,
 }
 
 /// Chats started early and not shown yet, by id.
@@ -578,6 +594,9 @@ pub const FIXED_END: &str = "\n\nRight now:";
 /// Longest page text attached to a chat.
 const MAX_PAGE: usize = 20_000;
 
+/// Most of the prompt the skills list may take.
+const SKILL_INDEX_TOKENS: usize = 400;
+
 async fn system_prompt(app: &AppHandle, attach: &Attach) -> String {
     if attach.skill {
         return format!(
@@ -622,6 +641,14 @@ async fn system_prompt(app: &AppHandle, attach: &Attach) -> String {
     }
     for (label, text) in about.iter().filter(|(_, t)| !t.is_empty()) {
         system.push_str(&format!("\n{label}: {}", text.replace('\n', "; ")));
+    }
+    if let Ok(lib) = crate::commands::library_of(app) {
+        let entries: Vec<_> = lib.load().skills.into_values().collect();
+        let list = duskie_skills::library::index(&entries, "", SKILL_INDEX_TOKENS);
+        if !list.is_empty() {
+            system.push_str("\n\nSkills (call use_skill with a name before a task one covers):\n");
+            system.push_str(&list);
+        }
     }
     if !memory.is_empty() {
         system.push_str("\n\nAbout the user (they asked you to remember):\n");
@@ -720,6 +747,9 @@ fn log_ask_user(id: &str, question: &str, attach: &Attach, local_only: bool) {
     if attach.voice {
         flags.push("voice");
     }
+    if attach.speak {
+        flags.push("speak");
+    }
     if attach.clipboard {
         flags.push("clipboard");
     }
@@ -805,6 +835,16 @@ pub fn chat(
             .map(|m| m.content.clone());
         if let Some(q) = question.as_deref() {
             log_ask_user(&id, q, &attach, local_only);
+            crate::ask_tools::begin_turn(&id, q);
+        }
+        let (mut attached, extra) = crate::ask_files::read(&attach.files);
+        if !extra.is_empty()
+            && let Some(m) = messages
+                .iter_mut()
+                .rev()
+                .find(|m| m.role == duskie_ai::Role::User)
+        {
+            m.content.push_str(&extra);
         }
         let image = if attach.screen {
             match screenshot(&app).await {
@@ -826,8 +866,10 @@ pub fn chat(
                     return;
                 }
             }
-        } else {
+        } else if attached.is_empty() {
             None
+        } else {
+            Some(attached.remove(0))
         };
         // "Turn on hotspot", "mute": done at once, no model to misread it.
         // Not while held: the question may still change.
@@ -837,7 +879,7 @@ pub fn chat(
             .flatten()
         {
             lock(&app.state::<AppState>().chats).remove(&id);
-            let speak = attach.speak && crate::voice::begin_answer(&app, &id, attach.voice);
+            let speak = start_speaking(&app, &id, &attach);
             let text = duskie_calc::format(answer);
             log_ask_reply(&id, "instant", started, &text, None);
             send_text(&app, &id, text, speak);
@@ -875,7 +917,7 @@ pub fn chat(
                 .unwrap_or_else(|e| Err(e.to_string())),
             };
             lock(&app.state::<AppState>().chats).remove(&id);
-            let speak = attach.speak && crate::voice::begin_answer(&app, &id, attach.voice);
+            let speak = start_speaking(&app, &id, &attach);
             let (text, error) = match result {
                 Ok(message) => (message, None),
                 Err(e) => (String::new(), Some(e.to_string())),
@@ -928,6 +970,7 @@ pub fn chat(
             system: system_prompt(&app, &attach).await,
             messages,
             image,
+            more_images: attached,
             think,
         };
         let handoff = Arc::new(std::sync::Mutex::new(None));
@@ -943,6 +986,7 @@ pub fn chat(
         let forward = {
             let app = app.clone();
             let id = id.clone();
+            let attach = attach.clone();
             tauri::async_runtime::spawn(async move {
                 // Held: keep the words until the chat is released, or drop
                 // them when it is cancelled.
@@ -963,7 +1007,9 @@ pub fn chat(
                             },
                         }
                     }
-                    let speak = attach.speak && crate::voice::begin_answer(&app, &id, attach.voice);
+                    // Released: the final question is locked in, so speaking
+                    // now is safe (unlike starting at chat open).
+                    let speak = start_speaking(&app, &id, &attach);
                     for text in kept {
                         send_text(&app, &id, text, speak);
                     }
@@ -972,8 +1018,17 @@ pub fn chat(
                     }
                     return Some(speak);
                 }
-                let speak = attach.speak && crate::voice::begin_answer(&app, &id, attach.voice);
+                // Do not begin speaking until the first words arrive. The mic
+                // goes back to the wake word as soon as the question ends; a
+                // wake during the model wait would stop an early utterance
+                // and the answer would never be heard.
+                let mut speak = false;
+                let mut started = false;
                 while let Some(text) = rx.recv().await {
+                    if !started && text != duskie_ai::CLEAR {
+                        started = true;
+                        speak = start_speaking(&app, &id, &attach);
+                    }
                     send_text(&app, &id, text, speak);
                 }
                 Some(speak)
@@ -983,7 +1038,7 @@ pub fn chat(
         let result = router.chat(&req, &sink, &cancel, local_only).await;
         let cost = sink.cost();
         drop(sink);
-        let Some(speak) = forward.await.ok().flatten() else {
+        let Some(mut speak) = forward.await.ok().flatten() else {
             // Dropped before it was ever shown: nothing to report to chat UI.
             crate::activity::forget(&app, &format!("chat:{id}"));
             lock(&app.state::<AppState>().chats).remove(&id);
@@ -1004,6 +1059,13 @@ pub fn chat(
         let handoff = lock(&handoff).take();
         let done = match result {
             Ok(answer) => {
+                // No streamed deltas (or only CLEAR): still read the final text.
+                if !speak && attach.speak && !answer.text.trim().is_empty() {
+                    speak = start_speaking(&app, &id, &attach);
+                    if speak {
+                        crate::voice::answer_text(&app, &id, &no_dashes(&answer.text));
+                    }
+                }
                 log_ask_reply(&id, &answer.provider, started, &answer.text, None);
                 Done {
                     id,
@@ -1065,6 +1127,20 @@ pub fn cancel(app: &AppHandle, id: &str) {
         token.cancel();
     }
     crate::activity::forget(app, &format!("chat:{id}"));
+}
+
+/// Starts reading the answer aloud when Speak is on. Logs when the speaker
+/// could not start, so a silent Live reply is visible in the log.
+fn start_speaking(app: &AppHandle, id: &str, attach: &Attach) -> bool {
+    if !attach.speak {
+        return false;
+    }
+    if crate::voice::begin_answer(app, id, attach.voice) {
+        true
+    } else {
+        log::warn!("voice: could not speak answer {id}: no speaker");
+        false
+    }
 }
 
 fn send_text(app: &AppHandle, id: &str, text: String, speak: bool) {

@@ -1,4 +1,4 @@
-//! The listener: a small keyword model waits for "Hey Duskie"; then a
+//! The listener: a small keyword model waits for "Duskie"; then a
 //! streaming recognizer transcribes until you stop talking. Partial text
 //! arrives as you speak, so the island can show it live.
 
@@ -11,12 +11,14 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use sherpa_onnx::{
-    KeywordSpotter, KeywordSpotterConfig, OnlineModelConfig, OnlineRecognizer,
-    OnlineRecognizerConfig, OnlineStream, OnlineTransducerModelConfig,
+    KeywordSpotter, KeywordSpotterConfig, OfflineModelConfig, OfflineRecognizer,
+    OfflineRecognizerConfig, OfflineTransducerModelConfig, OnlineModelConfig, OnlineRecognizer,
+    OnlineRecognizerConfig, OnlineStream, OnlineTransducerModelConfig, SpeakerEmbeddingExtractor,
 };
 
 use crate::audio::Mic;
-use crate::models::{SPEECH, WAKE};
+use crate::enroll::Profile;
+use crate::models::{FINAL, SPEAKER, SPEECH, WAKE};
 use crate::{MIC_RATE, Result, VoiceError};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -43,15 +45,21 @@ pub enum Control {
     /// Duskie is speaking (true) or quiet again (false). While muted the
     /// microphone hears the speakers, so nothing it hears counts.
     Mute(bool),
+    /// Talking over Duskie's voice is heard (true) or not (false), for now.
+    Interrupt(bool),
+    /// Teaching: hear nothing at all, not even a voice talking over.
+    Pause(bool),
 }
 
 #[derive(Debug, Clone)]
 pub struct ListenerConfig {
     pub models: PathBuf,
-    /// Listen for "Hey Duskie". Off means push to talk only.
+    /// Listen for "Duskie". Off means push to talk only.
     pub wake_word: bool,
     /// Talking over Duskie's voice stops it and starts listening.
     pub interrupt: bool,
+    /// What you taught Duskie about your voice, if you did.
+    pub profile: Option<Profile>,
 }
 
 /// Audio kept from before the wake phrase was recognised, so the first
@@ -121,11 +129,15 @@ impl Barge {
     }
 }
 
-/// Owns the keyword spotter and the streaming recognizer.
+/// Owns the keyword spotter, the live recognizer, and the final one that
+/// confirms each wake and writes the text of each question.
 pub struct Engine {
     spotter: Option<(KeywordSpotter, OnlineStream)>,
     recognizer: OnlineRecognizer,
     stream: OnlineStream,
+    final_asr: OfflineRecognizer,
+    /// Audio of the question so far, for the final recognizer.
+    question: Vec<f32>,
     listening: bool,
     recent: VecDeque<f32>,
     last: String,
@@ -145,6 +157,105 @@ pub struct Engine {
     /// Listening started by talking over the speakers: audio is heard even
     /// though the speakers were playing a moment ago.
     barged: bool,
+    /// Your voiceprint: a question in another voice comes out empty.
+    you: Option<(SpeakerEmbeddingExtractor, Profile)>,
+    /// Audio of the question so far, kept only to judge whose voice it is.
+    said: Vec<f32>,
+    /// Whose voice the question is, once judged: yours (true) or not.
+    judged: Option<bool>,
+    /// Teaching is under way: nothing heard counts.
+    teaching: bool,
+}
+
+/// The keyword bar, tuned with the wake bench (10 voices, two speeds, 100
+/// everyday sentences): with the boost below it caught 92% alone and 92%
+/// with the transcript, with no false wakes. Lower gained nothing more.
+/// Teaching Duskie your voice sets your own.
+pub const WAKE_THRESHOLD: f32 = 0.05;
+
+/// The firmest bar a learned profile may set.
+pub const WAKE_TRAINED_MAX: f32 = 0.1;
+
+/// Transcribes a whole clip at once with the final recognizer.
+fn offline_text(asr: &OfflineRecognizer, audio: &[f32]) -> String {
+    if audio.is_empty() {
+        return String::new();
+    }
+    let stream = asr.create_stream();
+    stream.accept_waveform(MIC_RATE as i32, audio);
+    asr.decode(&stream);
+    stream
+        .get_result()
+        .map(|r| r.text.trim().to_owned())
+        .unwrap_or_default()
+}
+
+fn final_recognizer(models: &Path) -> Result<OfflineRecognizer> {
+    if !FINAL.installed(models) {
+        return Err(VoiceError::MissingModels);
+    }
+    OfflineRecognizer::create(&OfflineRecognizerConfig {
+        model_config: OfflineModelConfig {
+            transducer: OfflineTransducerModelConfig {
+                encoder: Some(FINAL.file(models, "encoder.int8.onnx")),
+                decoder: Some(FINAL.file(models, "decoder.int8.onnx")),
+                joiner: Some(FINAL.file(models, "joiner.int8.onnx")),
+            },
+            tokens: Some(FINAL.file(models, "tokens.txt")),
+            model_type: Some("nemo_transducer".into()),
+            num_threads: 2,
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .ok_or_else(|| VoiceError::Engine("final transcript model did not load".into()))
+}
+
+/// What the final recognizer hears in a short clip. Keeps the model loaded
+/// so teaching several takes does not reload it each time.
+pub fn transcribe(models: &Path, audio: &[f32]) -> Result<String> {
+    use std::sync::{Mutex, OnceLock};
+    struct Cached {
+        dir: PathBuf,
+        asr: OfflineRecognizer,
+    }
+    static CACHE: OnceLock<Mutex<Option<Cached>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    let mut slot = cache
+        .lock()
+        .map_err(|_| VoiceError::Engine("transcript cache".into()))?;
+    let reuse = slot.as_ref().is_some_and(|c| c.dir == models);
+    if !reuse {
+        *slot = Some(Cached {
+            dir: models.to_path_buf(),
+            asr: final_recognizer(models)?,
+        });
+    }
+    Ok(offline_text(&slot.as_ref().expect("just set").asr, audio))
+}
+
+pub(crate) fn spotter_config(models: &Path, threshold: f32) -> KeywordSpotterConfig {
+    KeywordSpotterConfig {
+        model_config: model(
+            models,
+            &WAKE,
+            WAKE.files[0],
+            WAKE.files[1],
+            WAKE.files[2],
+            1,
+        ),
+        max_active_paths: 4,
+        keywords_score: 2.5,
+        keywords_threshold: threshold,
+        num_trailing_blanks: 1,
+        keywords_buf: Some(crate::text::wake_keywords(
+            std::fs::read(WAKE.path(models).join("bpe.model"))
+                .ok()
+                .map(|b| crate::text::read_vocab(&b))
+                .as_ref(),
+        )),
+        ..Default::default()
+    }
 }
 
 fn model(
@@ -179,39 +290,38 @@ impl Engine {
         Self::with_wake(models, wake_word, wake_word)
     }
 
+    /// Uses what was learned when you taught Duskie your voice: your own
+    /// wake bar, and with a print only your questions come through.
+    pub fn with_profile(models: &Path, wake_word: bool, profile: Option<&Profile>) -> Result<Self> {
+        // Takes taught up close are clearer than everyday speech, so a
+        // learned bar never goes above WAKE_TRAINED_MAX; the final
+        // recognizer still checks every wake.
+        let threshold = profile.map_or(WAKE_THRESHOLD, |p| p.threshold.min(WAKE_TRAINED_MAX));
+        let mut engine = Self::tuned(models, wake_word, wake_word, threshold)?;
+        if let Some(p) = profile.filter(|p| !p.print.is_empty())
+            && SPEAKER.installed(models)
+        {
+            engine.you = Some((crate::enroll::extractor(models)?, p.clone()));
+        }
+        Ok(engine)
+    }
+
     /// `keyword`: the small keyword model. `transcript`: the speech model
     /// runs all the time and wakes on "hey Duskie" in what it hears.
     pub fn with_wake(models: &Path, keyword: bool, transcript: bool) -> Result<Self> {
+        Self::tuned(models, keyword, transcript, WAKE_THRESHOLD)
+    }
+
+    fn tuned(models: &Path, keyword: bool, transcript: bool, threshold: f32) -> Result<Self> {
         let wake_word = keyword;
-        if !SPEECH.installed(models) || (wake_word && !WAKE.installed(models)) {
+        if !SPEECH.installed(models)
+            || !FINAL.installed(models)
+            || (wake_word && !WAKE.installed(models))
+        {
             return Err(VoiceError::MissingModels);
         }
         let spotter = if wake_word {
-            let config = KeywordSpotterConfig {
-                model_config: model(
-                    models,
-                    &WAKE,
-                    WAKE.files[0],
-                    WAKE.files[1],
-                    WAKE.files[2],
-                    1,
-                ),
-                max_active_paths: 4,
-                // Tuned with the wake bench (10 voices, two speeds, 100
-                // everyday sentences): this boost and bar caught 92% alone
-                // and 95% with the transcript, with no false wakes. Lower
-                // gained nothing more.
-                keywords_score: 2.5,
-                keywords_threshold: 0.05,
-                num_trailing_blanks: 1,
-                keywords_buf: Some(crate::text::wake_keywords(
-                    std::fs::read(WAKE.path(models).join("bpe.model"))
-                        .ok()
-                        .map(|b| crate::text::read_vocab(&b))
-                        .as_ref(),
-                )),
-                ..Default::default()
-            };
+            let config = spotter_config(models, threshold);
             let spotter = KeywordSpotter::create(&config)
                 .ok_or_else(|| VoiceError::Engine("wake word model did not load".into()))?;
             let stream = spotter.create_stream();
@@ -240,10 +350,13 @@ impl Engine {
         let recognizer = OnlineRecognizer::create(&config)
             .ok_or_else(|| VoiceError::Engine("speech model did not load".into()))?;
         let stream = recognizer.create_stream();
+        let final_asr = final_recognizer(models)?;
         Ok(Self {
             spotter,
             recognizer,
             stream,
+            final_asr,
+            question: Vec::new(),
             listening: false,
             recent: VecDeque::with_capacity(PRIME + 4096),
             last: String::new(),
@@ -255,19 +368,37 @@ impl Engine {
             interrupt: false,
             barge: Barge::default(),
             barged: false,
+            you: None,
+            said: Vec::new(),
+            judged: None,
+            teaching: false,
         })
     }
 
     /// While muted, audio is dropped: the speakers' sound must not wake
-    /// Duskie, nor be primed into the next question. Muting also ends
-    /// waiting on anything half heard. A push to talk unmutes.
+    /// Duskie, nor be primed into the next question. A push-to-talk or
+    /// choice listen stays armed and keeps any in-progress words so a brief
+    /// TTS/echo mute cannot wipe "not now". Wake-word wait still resets.
     pub fn set_muted(&mut self, muted: bool) {
-        if muted && !self.muted {
+        if muted && !self.muted && !self.listening {
             self.reset();
         }
         self.muted = muted;
         self.barged = false;
         self.barge = Barge::default();
+    }
+
+    pub fn set_teaching(&mut self, on: bool) {
+        if on == self.teaching {
+            return;
+        }
+        self.teaching = on;
+        // Drop any half-heard words so teaching chatter cannot wake later.
+        self.recognizer.reset(&self.stream);
+        self.recent.clear();
+        if on {
+            self.cancel();
+        }
     }
 
     pub fn set_interrupt(&mut self, on: bool) {
@@ -284,6 +415,7 @@ impl Engine {
         self.fresh_spotter();
         self.listening = false;
         self.recent.clear();
+        self.question.clear();
         self.last.clear();
         self.heard = 0;
     }
@@ -296,6 +428,8 @@ impl Engine {
     pub fn listen_now(&mut self) {
         self.muted = false;
         self.start_listening();
+        // A press of the mic button is you, whoever is talking.
+        self.judged = Some(true);
     }
 
     pub fn cancel(&mut self) {
@@ -304,6 +438,7 @@ impl Engine {
         }
         self.listening = false;
         self.last.clear();
+        self.question.clear();
     }
 
     /// Ends listening now with what was heard so far (maybe nothing).
@@ -318,7 +453,7 @@ impl Engine {
         self.last.clear();
         self.recent.clear();
         self.heard = 0;
-        Some(Heard::Final(text))
+        Some(self.end(text))
     }
 
     fn start_listening(&mut self) {
@@ -329,12 +464,16 @@ impl Engine {
         self.paused = false;
         self.last.clear();
         let prime: Vec<f32> = self.recent.iter().copied().collect();
+        self.begin_judging(&prime);
         self.recognizer.reset(&self.stream);
         self.stream.accept_waveform(MIC_RATE as i32, &prime);
     }
 
     /// Feeds 16 kHz mono audio and returns what was heard.
     pub fn feed(&mut self, chunk: &[f32]) -> Vec<Heard> {
+        if self.teaching {
+            return Vec::new();
+        }
         if self.muted && !self.barged {
             if !self.talks_over(chunk) {
                 return Vec::new();
@@ -342,6 +481,7 @@ impl Engine {
             // Only the voice that talked over is primed, not the echo.
             self.recent = std::mem::take(&mut self.barge.voice).into();
             self.barged = true;
+            log::info!("barge-in: a voice talked over Duskie");
             self.start_listening();
             return vec![Heard::Wake];
         }
@@ -352,18 +492,33 @@ impl Engine {
         }
         if !self.listening {
             let spotted = self.spot(chunk);
-            if !self.transcript_wake {
-                if spotted {
-                    out.push(Heard::Wake);
-                    self.start_listening();
+            // The live recognizer hears the wake phrase too, when it is on.
+            let heard = self
+                .transcript_wake
+                .then(|| self.decode(chunk))
+                .is_some_and(|text| crate::text::find_wake(&text).is_some());
+            if !(spotted || heard) {
+                if self.transcript_wake && self.recognizer.is_endpoint(&self.stream) {
+                    self.recognizer.reset(&self.stream);
                 }
                 return out;
             }
-            // The transcript already holds the wake audio, so listening
-            // just carries on from here.
-            let text = self.decode(chunk);
-            if spotted || crate::text::find_wake(&text).is_some() {
-                out.push(Heard::Wake);
+            // Only the final recognizer may wake Duskie: a sound that only
+            // looks like the phrase is dropped, and what it heard forgotten
+            // so it cannot fire again.
+            if !self.confirm_wake() {
+                log::info!("wake: dropped (keyword {spotted}, transcript {heard})");
+                self.recognizer.reset(&self.stream);
+                self.fresh_spotter();
+                return out;
+            }
+            log::info!("wake: heard (keyword {spotted}, transcript {heard})");
+            out.push(Heard::Wake);
+            if self.transcript_wake {
+                // The transcript already holds the wake audio, so listening
+                // just carries on from here.
+                let prime: Vec<f32> = self.recent.iter().copied().collect();
+                self.begin_judging(&prime);
                 // The keyword model may still hold the phrase; it must not
                 // fire on it later.
                 self.fresh_spotter();
@@ -371,13 +526,14 @@ impl Engine {
                 self.heard = 0;
                 self.last.clear();
             } else {
-                if self.recognizer.is_endpoint(&self.stream) {
-                    self.recognizer.reset(&self.stream);
-                }
-                return out;
+                self.start_listening();
             }
         } else {
             self.decode(chunk);
+            self.question.extend_from_slice(chunk);
+            if self.you.is_some() && self.judged.is_none() {
+                self.said.extend_from_slice(chunk);
+            }
             self.heard += chunk.len();
             if self.heard > MAX_LISTEN {
                 out.extend(self.finish());
@@ -393,8 +549,19 @@ impl Engine {
         } else if self.listening {
             self.still += chunk.len();
             if !self.paused && self.still >= PAUSE && !crate::text::strip_wake(&text).is_empty() {
-                self.paused = true;
-                out.push(Heard::Pause(text.clone()));
+                // An answer may start here, so only for your voice; not
+                // enough voice yet to tell waits for the end.
+                match self.judge(false) {
+                    Some(true) => {
+                        self.paused = true;
+                        out.push(Heard::Pause(text.clone()));
+                    }
+                    Some(false) => {
+                        out.extend(self.finish());
+                        return out;
+                    }
+                    None => {}
+                }
             }
         }
         if self.recognizer.is_endpoint(&self.stream) {
@@ -412,9 +579,88 @@ impl Engine {
             self.last.clear();
             // The words just heard must not wake it again.
             self.recent.clear();
-            out.push(Heard::Final(text));
+            out.push(self.end(text));
         }
         out
+    }
+
+    fn begin_judging(&mut self, prime: &[f32]) {
+        self.judged = None;
+        self.said.clear();
+        self.question = prime.to_vec();
+        // Do not seed `said` with the primed window: room noise before the
+        // wake word pulls the embedding away from the clean teach takes.
+    }
+
+    /// Whether the question is in your voice. Without a voiceprint every
+    /// voice is. None while there is too little voice to tell, unless
+    /// `last`: then too little voice counts as yours (wake already passed).
+    fn judge(&mut self, last: bool) -> Option<bool> {
+        let Some((extractor, you)) = &self.you else {
+            return Some(true);
+        };
+        if self.judged.is_none() {
+            let voice = crate::enroll::voiced(&self.said);
+            if voice.len() >= crate::enroll::JUDGE_VOICE || last {
+                if voice.len() < crate::enroll::JUDGE_VOICE {
+                    // Too short to tell - the wake phrase already matched.
+                    log::info!(
+                        "voice match: skipped (only {:?} voiced samples)",
+                        voice.len()
+                    );
+                    self.judged = Some(true);
+                } else {
+                    let score = crate::enroll::embed(extractor, &self.said).map(|e| {
+                        let best = you.score(&e);
+                        (best, best >= crate::enroll::SAME_VOICE)
+                    });
+                    // Same voice is about 0.55 and up on a live mic.
+                    log::info!("voice match: {score:?} for {:?}", self.said.len());
+                    let yours = score.is_some_and(|(_, m)| m);
+                    self.judged = Some(yours);
+                }
+                self.said = Vec::new();
+            }
+        }
+        self.judged
+    }
+
+    /// The end of a question: someone else's question comes out empty, as
+    /// if nothing was said, so it is never answered.
+    fn end(&mut self, streamed: String) -> Heard {
+        let text = self.final_text(streamed);
+        log::info!(
+            "question heard: {text:?} ({} words)",
+            text.split_whitespace().count()
+        );
+        let yours = text.is_empty() || self.judge(true) == Some(true);
+        self.judged = None;
+        self.said = Vec::new();
+        Heard::Final(if yours { text } else { String::new() })
+    }
+
+    /// Whether the last moment of audio holds the wake phrase, by the final
+    /// recognizer.
+    fn confirm_wake(&self) -> bool {
+        let audio: Vec<f32> = self.recent.iter().copied().collect();
+        let text = offline_text(&self.final_asr, &audio);
+        // The window can start mid-word ("a duskie"), so the name may sit
+        // anywhere in it.
+        let found = crate::text::has_name(&text);
+        log::info!("wake: final recognizer heard {text:?}");
+        found
+    }
+
+    /// The question as the final recognizer heard it, from the wake phrase
+    /// on. The live text stands in if it heard nothing.
+    fn final_text(&mut self, streamed: String) -> String {
+        let audio = std::mem::take(&mut self.question);
+        let text = offline_text(&self.final_asr, &audio);
+        let text = match crate::text::find_wake(&text) {
+            Some(at) => text[at..].to_owned(),
+            None => text,
+        };
+        if text.is_empty() { streamed } else { text }
     }
 
     /// A new keyword stream: a reset keeps audio it has buffered, which
@@ -488,7 +734,11 @@ impl Listener {
         let thread = std::thread::Builder::new()
             .name("sidekick-listener".into())
             .spawn(move || {
-                let mut engine = match Engine::new(&config.models, config.wake_word) {
+                let mut engine = match Engine::with_profile(
+                    &config.models,
+                    config.wake_word,
+                    config.profile.as_ref(),
+                ) {
                     Ok(mut e) => {
                         e.set_interrupt(config.interrupt);
                         e
@@ -517,6 +767,8 @@ impl Listener {
                             }
                             Control::Cancel => engine.cancel(),
                             Control::Mute(muted) => engine.set_muted(muted),
+                            Control::Interrupt(on) => engine.set_interrupt(on),
+                            Control::Pause(on) => engine.set_teaching(on),
                         }
                     }
                     match chunks.recv_timeout(Duration::from_millis(100)) {

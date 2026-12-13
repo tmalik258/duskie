@@ -1297,7 +1297,11 @@ mod tests {
     /// text must match or rows change under the user when the data lands.
     #[test]
     fn ui_catalog_matches_the_items() {
-        let catalog = include_str!("../../src/components/SetupCatalog.ts");
+        let catalog = concat!(
+            include_str!("../../src/components/setup-catalog/ai.ts"),
+            include_str!("../../src/components/setup-catalog/connect.ts"),
+            include_str!("../../src/components/setup-catalog/tools.ts"),
+        );
         let source = include_str!("setup.rs");
         let mut checked = 0;
         for line in catalog.lines().map(str::trim) {

@@ -2,7 +2,9 @@ mod act;
 mod activity;
 mod ai;
 mod ask;
+mod ask_files;
 mod ask_tools;
+mod audit;
 mod brief;
 mod browser;
 mod chat_prune;
@@ -15,6 +17,7 @@ mod decide;
 #[cfg(test)]
 mod decisions_test;
 mod detect;
+mod direct;
 mod disk;
 #[cfg(test)]
 mod drift_test;
@@ -29,6 +32,7 @@ mod focus;
 mod freeze;
 mod github;
 mod health;
+mod help;
 mod imap;
 mod inbox;
 mod instant;
@@ -67,6 +71,7 @@ mod tray;
 mod undo;
 mod updates;
 mod voice;
+mod voice_enroll;
 mod web;
 mod windows;
 
@@ -204,6 +209,10 @@ pub fn run() {
             commands::attention_show_less,
             commands::attention_reset,
             commands::attention_set_profile,
+            commands::attention_set_level,
+            commands::gpu_memory,
+            commands::limits_paused,
+            commands::island_width,
             commands::mcp_validate_stdio,
             commands::servers_save,
             commands::servers_command,
@@ -233,6 +242,27 @@ pub fn run() {
             commands::voice_welcome_step,
             commands::voice_say,
             commands::voice_read,
+            commands::save_attachment,
+            commands::island_dialog,
+            commands::servers_sign_in,
+            commands::attention_undo_show_less,
+            commands::voice_enroll_state,
+            commands::voice_enroll_record,
+            commands::voice_enroll_finish,
+            commands::voice_enroll_open,
+            commands::voice_enroll_cancel,
+            commands::voice_enroll_reset,
+            commands::play_sfx,
+            commands::check_kit,
+            commands::system_look,
+            commands::report_save,
+            activity::activity_reconcile,
+            commands::library_review,
+            commands::library_list,
+            commands::library_import,
+            commands::library_remove,
+            commands::library_fetch_url,
+            commands::library_install_fetched,
             commands::debug_set_state,
             commands::debug_emit_event,
             commands::skills_list,
@@ -346,6 +376,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
         ask_proposals: Mutex::new(ask_tools::load_proposals(&data_dir)),
         ai_workdir: data_dir.join("claude-workspace"),
         voice: voice::Voice::new(data_dir.join("voice-models")),
+        enroll: Default::default(),
         calendar: calendar.clone(),
         approvals: approvals.clone(),
         scratch_dir,
@@ -366,6 +397,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     activity::start(app);
     pipeline::start(app);
     voice::refresh(app);
+    voice::start_echo_guard(app);
     // Features wait for island_ready so first paint is not blocked.
     // Sync OS startup entry: defaults to on, but enable() never ran unless
     // the toggle flipped.

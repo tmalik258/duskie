@@ -21,7 +21,21 @@ export const useActivities = create<{ revision: number; activities: Activity[]; 
 }));
 export function acceptActivities(snapshot: ActivitySnapshot) {
   if (snapshot.revision <= useActivities.getState().revision) return;
-  useActivities.setState({ revision: snapshot.revision, activities: snapshot.activities });
+  useActivities.setState((s) => {
+    const remote = new Map(snapshot.activities.map((a) => [a.id, a]));
+    return {
+      revision: snapshot.revision,
+      activities: snapshot.activities,
+      // Drop optimistic rows the backend already owns, but keep a finished
+      // local copy over a stale remote "running" (open start vs local finish).
+      local: s.local.filter((a) => {
+        const r = remote.get(a.id);
+        if (!r) return true;
+        if (terminal(r) || !terminal(a)) return false;
+        return true;
+      }),
+    };
+  });
 }
 export function beginActivity(label: string): string {
   const id = crypto.randomUUID();
@@ -60,6 +74,41 @@ export function finishActivity(id: string, ok: boolean, outcome: string) {
 export function dismissLocal(id: string) {
   useActivities.setState((s) => ({ local: s.local.map((a) => (a.id === id ? { ...a, dismissed: true } : a)) }));
 }
+/** Last byte count per activity, for the speed of the last few seconds. */
+const samples = new Map<string, { at: number; bytes: number; speed: number | null }>();
+/** Bytes per second lately (smoothed), so a new file or a slowdown shows at once. */
+function recentSpeed(a: Activity): number | null {
+  const bytes = a.transferred ?? 0;
+  const at = a.lastProgressAt;
+  const prev = samples.get(a.id);
+  if (!prev || bytes < prev.bytes) {
+    // First look: the average so far; a restart (fewer bytes) starts over.
+    const secs = (at - a.startedAt) / 1000;
+    const speed = secs >= 1 && bytes > 0 && !prev ? bytes / secs : null;
+    samples.set(a.id, { at, bytes, speed });
+    return speed;
+  }
+  if (bytes === prev.bytes || at <= prev.at) return prev.speed;
+  const now = (bytes - prev.bytes) / ((at - prev.at) / 1000);
+  const speed = prev.speed === null ? now : prev.speed * 0.7 + now * 0.3;
+  samples.set(a.id, { at, bytes, speed });
+  return speed;
+}
+/** Percent done, bytes per second and seconds left, from what is known so far. */
+export function downloadProgress(a: Activity): { pct: number | null; speed: number | null; left: number | null } {
+  if (a.transferred === null) return { pct: null, speed: null, left: null };
+  const speed = recentSpeed(a);
+  const pct = a.total && a.total > 0 ? Math.min(100, (a.transferred / a.total) * 100) : null;
+  const left = speed && a.total && a.total > a.transferred ? (a.total - a.transferred) / speed : null;
+  return { pct, speed, left };
+}
+/** "45 s left", "3 min left". */
+export function timeLeft(secs: number): string {
+  if (secs < 60) return `${Math.max(1, Math.round(secs))} s left`;
+  if (secs < 3600) return `${Math.round(secs / 60)} min left`;
+  return `${Math.floor(secs / 3600)} h ${Math.round((secs % 3600) / 60)} min left`;
+}
+const rate = (bps: number) => `${(bps / 1_000_000).toFixed(bps < 10_000_000 ? 1 : 0)} MB/s`;
 const size = (bytes: number) => `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} MB`;
 
 /** Check again / Dismiss: always for downloads & setup; chat/agent only when stuck or done. */
@@ -102,10 +151,16 @@ export function activityLabel(a: Activity, now: number, opts?: { elapsed?: boole
     return `${label} · ${a.phase === "downloading" ? "no new data" : "no confirmed progress"} for ${Math.max(0, Math.floor(idle / 60_000))}m`;
   }
   if (a.transferred !== null) {
-    const progress =
-      a.total && a.total > 0
-        ? `${Math.min(100, Math.floor((a.transferred / a.total) * 100))}% · ${size(a.transferred)} of ${size(a.total)}`
-        : `${size(a.transferred)} received`;
+    const { pct, speed, left } = downloadProgress(a);
+    const parts =
+      pct !== null
+        ? [`${Math.floor(pct)}%`, `${size(a.transferred)} of ${size(a.total ?? 0)}`]
+        : [`${size(a.transferred)} received`];
+    // The pill shows the time left in its own timer.
+    if (left !== null) {
+      if (opts?.elapsed !== false) parts.push(timeLeft(left));
+    } else if (speed !== null) parts.push(rate(speed));
+    const progress = parts.join(" · ");
     return `${label} · ${progress}`;
   }
   if (opts?.elapsed === false) return `${label}…`;
@@ -122,21 +177,30 @@ export function needsAttention(a: Activity, now: number): boolean {
  * `keepProblems`, failed, unconfirmed and stalled ones stay until dismissed.
  */
 export function visibleActivities(activities: Activity[], now: number, keepProblems = false) {
-  // Matched by id: a later copy (newer revision) replaces an earlier one.
+  // Matched by id: newer revision wins, but a finished copy beats a still-running
+  // one so an optimistic local complete is not undone by a stale "opening" sync.
   const unique = new Map<string, Activity>();
   for (const a of activities) {
     const seen = unique.get(a.id);
-    if (!seen || a.revision >= seen.revision) unique.set(a.id, a);
+    if (!seen) {
+      unique.set(a.id, a);
+      continue;
+    }
+    if (terminal(a) !== terminal(seen)) {
+      if (terminal(a)) unique.set(a.id, a);
+      continue;
+    }
+    if (a.revision >= seen.revision) unique.set(a.id, a);
   }
   return [...unique.values()]
     .filter((a) => {
       if (a.dismissed) return false;
-      if (keepProblems && needsAttention(a, now)) return true;
       const idle = now - a.lastProgressAt;
+      // Unconfirmed never completes on its own: a short notice, never stuck.
+      if (a.phase === "unconfirmed" && idle >= UNCONFIRMED_HOLD_MS) return false;
+      if (keepProblems && needsAttention(a, now)) return true;
       // Done / failed: brief hold, then gone (compact pill settles).
       if (terminal(a) && idle >= ACTIVITY_HOLD_MS) return false;
-      // Unconfirmed never completes on its own — same short hold as done pills.
-      if (a.phase === "unconfirmed" && idle >= UNCONFIRMED_HOLD_MS) return false;
       // Stalled downloads (no bytes for 2m): drop the compact pill; don't stick.
       if (idle >= INACTIVITY_MS && (a.source === "browser" || a.source === "file")) return false;
       return true;

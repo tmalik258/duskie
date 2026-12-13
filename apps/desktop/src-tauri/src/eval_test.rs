@@ -165,6 +165,7 @@ async fn local_model_picks_the_right_tools() {
         let runner = Recorder(Mutex::new(Vec::new()));
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let req = ChatRequest {
+            more_images: Vec::new(),
             system: crate::ai::SYSTEM.to_owned(),
             messages: vec![Message::user(c.prompt.clone())],
             image: None,

@@ -1,5 +1,10 @@
-//! On-demand speech recognition and optional wake-word listening and replies.
-//! Voice models are prepared when requested, independently of onboarding.
+//! Voice in the app: "Duskie" opens Ask mode and shows what you say
+//! as you say it; when you stop, the question goes to the AI and the answer
+//! is read aloud with Supertonic. Speech models are prefetched at build/dev into
+//! resources, copied into app data on launch, and only downloaded from GitHub
+//! when still missing (the voice first). The assistant stays on "Preparing voice"
+//! until the voice can speak; then welcome opens and greets. The microphone stops
+//! whenever voice is off or Duskie is paused.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -28,11 +33,11 @@ pub const WELCOME_EVENT: &str = "voice://welcome";
 /// Punctuation is the direction: the voice lifts on "!" and "?" and
 /// breathes at commas.
 pub const WELCOME_LINES: [&str; 5] = [
-    "Hey — I'm Duskie. I live up here with you on this PC. I notice things, I help when you want, and I stay put: nothing leaves this machine, and I wait for your okay.",
-    "First, how I think. If you want everything to stay on this PC, you can run a local model — only if your machine is up for it. Or use Claude Code or Codex with the plan you already have. You can use any of them, or all three, and set the order I try.",
+    "Hey, I'm Duskie. I live up here with you on this PC. I notice things, I help when you want, and I stay put: nothing leaves this machine, and I wait for your okay.",
+    "First, how I think. If you want everything to stay on this PC, you can run a local model, only if your machine is up for it. Or use Claude Code or Codex with the plan you already have. You can use any of them, or all three, and set the order I try.",
     "Now, your world. Connect your calendar, your mail and the tools you use, and I'll start noticing what matters.",
     "A few small helpers make me sharper. Install the ones you want, and I'll wait while they finish.",
-    "Welcome aboard. Open Ask whenever you need me. Use the mic button to speak, or turn on the wake word below.",
+    "Welcome aboard. Say Duskie whenever you need me. Do Not Disturb is on so Windows stays quiet and alerts show once up here. Launch on login is already on, so I'm here when you sit down.",
 ];
 
 /// When each sentence of the welcome line sounds, in Unix milliseconds, so
@@ -74,6 +79,7 @@ fn now_ms() -> u64 {
 /// What the runtime was built from; a change rebuilds it.
 #[derive(Debug, Clone, PartialEq)]
 struct Key {
+    /// Whether the wake word (passive listening) is enabled.
     wake_word: bool,
     interrupt: bool,
     voice: String,
@@ -83,7 +89,8 @@ struct Key {
     /// The microphone opens only once onboarding is done; until then
     /// Duskie speaks the welcome but never listens.
     listen: bool,
-    speak: bool,
+    /// What was learned from your voice (JSON), if you taught it.
+    profile: Option<String>,
 }
 
 struct Runtime {
@@ -99,7 +106,6 @@ pub struct Voice {
     greeter: Mutex<Option<Speaker>>,
     /// A rebuild is running (loading models takes a moment).
     starting: AtomicBool,
-    echo_started: AtomicBool,
     downloading: AtomicBool,
     cancel_download: AtomicBool,
     /// Ask mode was opened by the wake word, so it closes again if nothing
@@ -127,6 +133,8 @@ pub struct Voice {
     /// A suggestion read aloud, waiting for a spoken choice: its id and
     /// option labels.
     choosing: Mutex<Option<(String, Vec<String>)>>,
+    /// The suggestion whose details were read or are queued to be read.
+    detailed: Mutex<Option<String>>,
     last_error: Mutex<Option<String>>,
 }
 
@@ -137,7 +145,6 @@ impl Voice {
             runtime: Mutex::default(),
             greeter: Mutex::default(),
             starting: AtomicBool::new(false),
-            echo_started: AtomicBool::new(false),
             downloading: AtomicBool::new(false),
             cancel_download: AtomicBool::new(false),
             opened_by_voice: AtomicBool::new(false),
@@ -155,6 +162,7 @@ impl Voice {
                 ..Default::default()
             }),
             choosing: Mutex::default(),
+            detailed: Mutex::default(),
             last_error: Mutex::default(),
         }
     }
@@ -255,17 +263,25 @@ pub fn refresh(app: &AppHandle) {
         )
     };
     duskie_voice::text::set_name(&name);
+    duskie_voice::text::set_name_aliases(&name_aliases_from_fixes(&settings.fixes));
     let v = voice(app);
-    let listen =
-        onboarded && settings.enabled && (settings.wake_word || v.pushed.load(Ordering::SeqCst));
-    let speak = settings.speak_answers || settings.speak_suggestions;
-    if paused {
-        v.pushed.store(false, Ordering::SeqCst);
-    }
-    if paused || (!listen && !speak) {
+    // Warm runtime when voice models are in (push-to-talk). Speak-answers
+    // alone without those models uses the short-lived greeter in `say`.
+    let listen = models::all_installed(&v.models);
+    let speak = settings.speak_answers && models::VOICE.installed(&v.models);
+    let wanted = settings.enabled && !paused && listen;
+    if !wanted {
+        // Taken out first: dropping it joins the listener thread, which may
+        // be waiting for this lock.
         let old = lock(&v.runtime).take();
         if old.is_some() {
-            let _ = std::thread::Builder::new().spawn(move || drop(old));
+            drop(old);
+            log::info!("voice off");
+        }
+        if !speak {
+            if let Some(greeter) = lock(&v.greeter).take() {
+                drop(greeter);
+            }
         }
         emit_state(app);
         return;
@@ -275,9 +291,10 @@ pub fn refresh(app: &AppHandle) {
         interrupt: settings.interrupt,
         voice: settings.voice.clone(),
         speed: settings.speed,
-        name,
-        listen,
-        speak,
+        name: name.clone(),
+        listen: onboarded && listen,
+        profile: crate::voice_enroll::profile(&v.models, &name, settings.only_me)
+            .map(|p| p.to_json()),
     };
     if lock(&v.runtime).as_ref().is_some_and(|r| r.key == key) {
         return;
@@ -285,17 +302,15 @@ pub fn refresh(app: &AppHandle) {
     if v.starting.swap(true, Ordering::SeqCst) {
         return;
     }
-    start_echo_guard(app);
     let app = app.clone();
     // Only the voice or speed changed: swap the speaker and keep the
     // microphone listening. The old voice answers until the new one loads.
     let same_ears = lock(&v.runtime).as_ref().is_some_and(|r| {
-        key.speak
-            && r.key.speak
-            && r.key.wake_word == key.wake_word
+        r.key.wake_word == key.wake_word
             && r.key.interrupt == key.interrupt
             && r.key.listen == key.listen
             && r.key.name == key.name
+            && r.key.profile == key.profile
     });
     if same_ears {
         std::thread::spawn(move || {
@@ -336,29 +351,9 @@ pub fn refresh(app: &AppHandle) {
                 drop(greeter);
             });
         }
-        seed_from_bundle(&app);
-        let v = voice(&app);
-        let missing = (key.listen && !models::SPEECH.installed(&v.models))
-            || (key.listen && key.wake_word && !models::WAKE.installed(&v.models))
-            || (key.speak && !models::VOICE.installed(&v.models));
-        if missing {
-            v.starting.store(false, Ordering::SeqCst);
-            ensure_models(&app);
-            return;
-        }
         let runtime = build(&app, key, &settings);
-        {
-            let mut current = lock(&v.runtime);
-            *current = Some(runtime);
-            if v.pushed.load(Ordering::SeqCst) {
-                if let Some(listener) = current.as_ref().and_then(|r| r.listener.as_ref()) {
-                    listener.send(Control::ListenNow);
-                } else {
-                    v.pushed.store(false, Ordering::SeqCst);
-                    emit_heard(&app, String::new(), true);
-                }
-            }
-        }
+        let v = voice(&app);
+        *lock(&v.runtime) = Some(runtime);
         v.starting.store(false, Ordering::SeqCst);
         emit_state(&app);
         // Settings may have changed while loading.
@@ -368,39 +363,45 @@ pub fn refresh(app: &AppHandle) {
 
 /// True while Duskie's voice plays, false when it stops.
 pub const SPEAKING_EVENT: &str = "voice://speaking";
+/// A piece of speech with when it starts and how long it lasts, for captions.
+pub const SAYING_EVENT: &str = "voice://saying";
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SayingPiece {
+    text: String,
+    starts_in_ms: u64,
+    ms: u64,
+}
 /// How often the echo guard checks whether Duskie is speaking.
 const ECHO_CHECK: std::time::Duration = std::time::Duration::from_millis(50);
 /// The room still rings a moment after the speakers go quiet.
 const ECHO_TAIL: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// Keeps the microphone deaf while Duskie's own voice plays, so a line
-/// like "just say Hey Duskie" never wakes it. Runs for the whole process.
+/// like "just say Duskie" never wakes it, and while you teach it your
+/// voice. Runs for the whole process.
 /// Only changes are sent (and the current state to a newly built listener):
 /// a push to talk right after speaking unmutes and must stay unmuted.
-fn start_echo_guard(app: &AppHandle) {
-    if voice(app).echo_started.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let handle = app.clone();
-    let result = std::thread::Builder::new()
+pub fn start_echo_guard(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::Builder::new()
         .name("sidekick-echo-guard".into())
         .spawn(move || {
-            let app = handle;
             let mut quiet_since: Option<std::time::Instant> = None;
             // The listener told last, and what it was told.
-            let mut told: Option<(usize, bool)> = None;
+            let mut told: Option<(usize, bool, bool)> = None;
             // What the island was told about Duskie talking.
             let mut said_speaking = false;
             loop {
-                let active =
-                    lock(&voice(&app).runtime).is_some() || lock(&voice(&app).greeter).is_some();
-                std::thread::sleep(if active {
-                    ECHO_CHECK
-                } else {
-                    std::time::Duration::from_secs(1)
-                });
+                std::thread::sleep(ECHO_CHECK);
                 let v = voice(&app);
-                let talking = lock(&v.greeter).as_ref().is_some_and(Speaker::busy)
+                // Answering covers the synth gap before samples hit the queue;
+                // without it a short "Yes." can be cancelled by wake/barge
+                // while TTS is still working, and nothing is heard.
+                let answering = lock(&v.speaking).is_some();
+                let talking = answering
+                    || lock(&v.greeter).as_ref().is_some_and(Speaker::busy)
                     || lock(&v.runtime)
                         .as_ref()
                         .and_then(|r| r.speaker.as_ref())
@@ -411,17 +412,23 @@ fn start_echo_guard(app: &AppHandle) {
                     let _ = app.emit(SPEAKING_EVENT, talking);
                 }
                 let greeting = lock(&v.greeter).as_ref().is_some_and(Speaker::busy);
+                // Teaching your voice records from the same mic: the takes
+                // say "Duskie" and must not wake it.
+                let teaching = crate::voice_enroll::busy(&app);
                 let runtime = lock(&v.runtime);
                 let Some(listener) = runtime.as_ref().and_then(|r| r.listener.as_ref()) else {
                     told = None;
                     continue;
                 };
-                let speaking = greeting
+                let speaking = answering
+                    || greeting
                     || runtime
                         .as_ref()
                         .and_then(|r| r.speaker.as_ref())
                         .is_some_and(Speaker::busy);
-                let muted = if speaking {
+                let muted = if teaching {
+                    true
+                } else if speaking {
                     quiet_since = None;
                     true
                 } else {
@@ -429,17 +436,17 @@ fn start_echo_guard(app: &AppHandle) {
                     since.elapsed() < ECHO_TAIL
                 };
                 let id = std::ptr::from_ref(listener) as usize;
-                if told != Some((id, muted)) {
+                if told != Some((id, muted, teaching)) {
                     listener.send(Control::Mute(muted));
-                    told = Some((id, muted));
+                    listener.send(Control::Pause(teaching));
+                    told = Some((id, muted, teaching));
                 }
             }
-        });
-    if let Err(err) = result {
-        voice(app).echo_started.store(false, Ordering::SeqCst);
-        log::warn!("could not start echo guard: {err}");
-    }
+        })
+        .expect("could not start the echo guard thread");
 }
+
+/// True when the voice model is on disk and can speak the welcome line.
 
 /// Copies shipped voice models from the install/resources tree into app data
 /// when they are missing. Fast and offline; no network.
@@ -495,17 +502,8 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()>
     Ok(())
 }
 
-/// Downloads any missing speech models in the background (idempotent).
-/// Installs the voice first so the welcome greeting can speak ASAP.
-pub fn ensure_models(app: &AppHandle) {
-    let v = voice(app);
-    if models::all_installed(&v.models) {
-        return;
-    }
-    if let Err(err) = download(app) {
-        log::warn!("voice models: {err}");
-    }
-}
+/// Seeds from bundle, then downloads if the voice is still missing. Opens welcome
+/// once the voice can speak (used when onboarding is locked).
 
 /// Speaks `text` with the live runtime speaker, or a short-lived greeter.
 /// `started` gets the speaker and utterance ids before any
@@ -522,7 +520,6 @@ fn say_with(app: &AppHandle, text: &str, started: impl FnOnce(u64, u64)) -> bool
         s.push(id, text);
         s.finish(id);
     };
-    start_echo_guard(app);
     let v = voice(app);
     {
         let runtime = lock(&v.runtime);
@@ -580,6 +577,32 @@ fn speech_events(app: &AppHandle) -> duskie_voice::SpeechEvents {
             let ms = (ended.elapsed() + *starts_in).as_millis() as u64;
             crate::timings::record(&app, crate::timings::SPEECH_TO_FIRST_SOUND, ms);
         }
+        // TTS finished queueing this answer; samples may still be playing.
+        // Clear so the echo guard can unmute once the speaker queue drains.
+        if let SpeechEvent::End { utterance, .. } = &event {
+            let mut sp = lock(&v.speaking);
+            if sp.as_ref().is_some_and(|(_, u)| u == utterance) {
+                sp.take();
+            }
+        }
+        // Captions: every spoken piece, timed so the island can show a few
+        // words at a time instead of the whole sentence at once.
+        if let SpeechEvent::Piece {
+            text,
+            starts_in,
+            length,
+            ..
+        } = &event
+        {
+            let _ = app.emit(
+                SAYING_EVENT,
+                SayingPiece {
+                    text: text.clone(),
+                    starts_in_ms: starts_in.as_millis() as u64,
+                    ms: length.as_millis() as u64,
+                },
+            );
+        }
         let mut w = lock(&v.welcome);
         match event {
             SpeechEvent::Piece {
@@ -617,20 +640,18 @@ pub fn speak_welcome_step(app: &AppHandle, step: u32) {
     let step = step.min(WELCOME_LINES.len() as u32 - 1);
     let script = WELCOME_LINES[step as usize];
     let v = voice(app);
-    let spoken = lock(&app.state::<AppState>().settings).voice.speak_answers;
-    let heard = spoken
-        && say_with(app, script, |speaker, utterance| {
-            let mut w = lock(&v.welcome);
-            *w = WelcomeSpeech {
-                step,
-                lines: WELCOME_LINES,
-                script,
-                key: Some((speaker, utterance)),
-                pending: true,
-                ..Default::default()
-            };
-            let _ = app.emit(WELCOME_EVENT, w.clone());
-        });
+    let heard = say_with(app, script, |speaker, utterance| {
+        let mut w = lock(&v.welcome);
+        *w = WelcomeSpeech {
+            step,
+            lines: WELCOME_LINES,
+            script,
+            key: Some((speaker, utterance)),
+            pending: true,
+            ..Default::default()
+        };
+        let _ = app.emit(WELCOME_EVENT, w.clone());
+    });
     if !heard {
         let mut w = lock(&v.welcome);
         *w = WelcomeSpeech {
@@ -652,26 +673,15 @@ pub fn say_now(app: &AppHandle, text: &str) {
 /// Speaks the first-run welcome once models are ready. Queues until the voice
 /// finishes downloading if needed.
 pub fn welcome_greet(app: &AppHandle) {
-    let (onboarded, spoken, step) = {
+    {
         let state = app.state::<AppState>();
         let settings = lock(&state.settings);
-        (
-            settings.onboarded,
-            settings.voice.speak_answers,
-            settings.welcome_step,
-        )
-    };
-    if onboarded {
-        return;
-    }
-    if !spoken {
-        speak_welcome_step(app, step);
-        return;
+        if settings.onboarded || !settings.voice.speak_answers {
+            return;
+        }
     }
     let v = voice(app);
-    v.pending_welcome_greet.store(true, Ordering::SeqCst);
     if !models::VOICE.installed(&v.models) {
-        ensure_models(app);
         return;
     }
     if v.welcome_greeted.swap(true, Ordering::SeqCst) {
@@ -683,26 +693,23 @@ pub fn welcome_greet(app: &AppHandle) {
     speak_welcome_step(app, step);
 }
 
+/// Turns voice on during onboarding so wake word and speaking work after setup.
+
 fn build(app: &AppHandle, key: Key, settings: &VoiceSettings) -> Runtime {
     let v = voice(app);
     let mut errors = Vec::new();
-    let speaker = key
-        .speak
-        .then(|| {
-            match Speaker::start_with_events(
-                &v.models,
-                &settings.voice,
-                settings.speed,
-                Some(speech_events(app)),
-            ) {
-                Ok(s) => Some(s),
-                Err(e) => {
-                    errors.push(format!("Speech: {e}"));
-                    None
-                }
-            }
-        })
-        .flatten();
+    let speaker = match Speaker::start_with_events(
+        &v.models,
+        &settings.voice,
+        settings.speed,
+        Some(speech_events(app)),
+    ) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            errors.push(format!("Speech: {e}"));
+            None
+        }
+    };
     let handle = app.clone();
     let listener = if !key.listen {
         None
@@ -712,6 +719,10 @@ fn build(app: &AppHandle, key: Key, settings: &VoiceSettings) -> Runtime {
                 models: v.models.clone(),
                 wake_word: settings.wake_word,
                 interrupt: settings.interrupt,
+                profile: key
+                    .profile
+                    .as_deref()
+                    .and_then(duskie_voice::Profile::from_json),
             },
             move |heard| on_heard(&handle, heard),
         ) {
@@ -735,20 +746,32 @@ fn build(app: &AppHandle, key: Key, settings: &VoiceSettings) -> Runtime {
     }
 }
 
-/// Your fixes for words voice gets wrong ("horsepot = hotspot"), applied
-/// to whole words, any case.
-pub fn apply_fixes(text: &str, fixes: &str) -> String {
-    let pairs: Vec<(String, &str)> = fixes
+/// Extra names from settings ("desky, desuki"), comma or newline separated.
+fn name_aliases_from_fixes(fixes: &str) -> Vec<String> {
+    fixes
         .split(['\n', ','])
-        .filter_map(|l| l.split_once('='))
-        .map(|(wrong, right)| (wrong.trim().to_lowercase(), right.trim()))
-        .filter(|(wrong, right)| !wrong.is_empty() && !right.is_empty())
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Replaces extra names in `text` with the assistant name (whole words).
+pub fn apply_fixes(text: &str, fixes: &str, name: &str) -> String {
+    let display = {
+        let n = name.trim();
+        if n.is_empty() { "Duskie" } else { n }
+    };
+    let aliases: Vec<String> = name_aliases_from_fixes(fixes)
+        .into_iter()
+        .map(|a| a.to_lowercase())
+        .filter(|a| !a.is_empty())
         .collect();
-    if pairs.is_empty() {
+    if aliases.is_empty() {
         return text.to_owned();
     }
     let mut out = text.to_owned();
-    for (wrong, right) in &pairs {
+    for wrong in &aliases {
         let mut result = String::with_capacity(out.len());
         let lower = out.to_lowercase();
         // Lowercasing changed byte offsets (rare letters): leave it as heard.
@@ -761,7 +784,7 @@ pub fn apply_fixes(text: &str, fixes: &str) -> String {
             let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
             if edge(lower[..at].chars().next_back()) && edge(lower[end..].chars().next()) {
                 result.push_str(&out[i..at]);
-                result.push_str(right);
+                result.push_str(display);
             } else {
                 result.push_str(&out[i..end]);
             }
@@ -774,23 +797,25 @@ pub fn apply_fixes(text: &str, fixes: &str) -> String {
 }
 
 fn fixed(app: &AppHandle, text: String) -> String {
-    let fixes = lock(&app.state::<AppState>().settings).voice.fixes.clone();
-    apply_fixes(&text, &fixes)
+    let state = app.state::<AppState>();
+    let s = lock(&state.settings);
+    apply_fixes(&text, &s.voice.fixes, &s.assistant_name)
 }
 
 fn on_heard(app: &AppHandle, heard: Heard) {
     let v = voice(app);
     match heard {
         Heard::Wake => {
+            if lock(&v.choosing).is_some() {
+                // Listening for a choice, not a question: Ask stays closed,
+                // and the voice goes on until a choice is really heard.
+                mascot::dispatch(app, MascotEvent::ListenStart);
+                return;
+            }
             // Talking over an answer stops it.
             stop_speaking(app);
             // Load the model while the question is still being spoken.
             crate::ai::warm_up(app);
-            if lock(&v.choosing).is_some() {
-                // Listening for a choice, not a question: Ask stays closed.
-                mascot::dispatch(app, MascotEvent::ListenStart);
-                return;
-            }
             // The island listens in its compact shape; Ask opens only when
             // the answer starts coming in.
             if !ask::is_open(app) {
@@ -817,14 +842,28 @@ fn on_heard(app: &AppHandle, heard: Heard) {
         Heard::Final(text) => {
             let mut text = fixed(app, strip_wake(&text));
             let pushed = v.pushed.swap(false, Ordering::SeqCst);
-            if let Some((id, labels)) = lock(&v.choosing).take() {
+            let choosing = lock(&v.choosing).take();
+            if let Some((id, labels)) = choosing {
+                let choice = pick_spoken_choice(&text, &labels);
                 mascot::dispatch(app, MascotEvent::Cancelled);
                 // Clears what showed as heard; an empty answer asks nothing.
                 emit_heard(app, String::new(), true);
-                let result = match match_choice(&text, &labels) {
-                    Choice::Option(i) => crate::suggestions::choose(app, &id, i),
-                    Choice::Dismiss => crate::suggestions::dismiss(app, &id, "voice"),
-                    Choice::Unclear => Ok(()),
+                let result = match choice {
+                    Choice::Option(i) => {
+                        stop_speaking(app);
+                        restore_interrupt(app);
+                        crate::suggestions::choose_by_voice(app, &id, i)
+                    }
+                    Choice::Dismiss => {
+                        stop_speaking(app);
+                        restore_interrupt(app);
+                        crate::suggestions::dismiss(app, &id, "voice")
+                    }
+                    // Probably talk in the room: ignore it and keep waiting.
+                    Choice::Unclear => {
+                        keep_waiting(app, id, labels);
+                        Ok(())
+                    }
                 };
                 if let Err(err) = result {
                     log::debug!("spoken choice ignored: {err}");
@@ -837,14 +876,16 @@ fn on_heard(app: &AppHandle, heard: Heard) {
                 log::debug!("voice: ignored {text:?}");
                 text.clear();
             }
+            // "That's all" or "thanks Duskie" ends a conversation quietly.
+            if pushed && ends_conversation(&text) {
+                text.clear();
+            }
             mascot::dispatch(app, MascotEvent::Cancelled);
-            *lock(&SPEECH_ENDED) = (!text.is_empty()).then(std::time::Instant::now);
+            let ended = (!text.is_empty()).then(std::time::Instant::now);
+            *lock(&SPEECH_ENDED) = ended;
+            *lock(&WORDS_FROM) = ended;
             emit_heard(app, text, true);
             v.opened_by_voice.store(false, Ordering::SeqCst);
-            if pushed {
-                let app = app.clone();
-                tauri::async_runtime::spawn_blocking(move || refresh(&app));
-            }
         }
         Heard::Error(err) => {
             *lock(&v.last_error) = Some(err);
@@ -883,6 +924,8 @@ fn emit_heard(app: &AppHandle, text: String, done: bool) {
 
 /// When the last spoken question ended, until its answer is first heard.
 static SPEECH_ENDED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// The same moment, kept until the answer's first words arrive.
+static WORDS_FROM: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
 fn emit_pause(app: &AppHandle, text: String) {
     let by_voice = voice(app).opened_by_voice.load(Ordering::SeqCst);
@@ -899,27 +942,13 @@ fn emit_pause(app: &AppHandle, text: String) {
 
 /// Push to talk from Ask mode: listen now, no wake word needed.
 pub fn listen(app: &AppHandle) -> Result<(), String> {
-    let state = app.state::<AppState>();
-    let settings = lock(&state.settings);
-    if !settings.voice.enabled || settings.pause.is_active(Utc::now()) || !settings.onboarded {
-        return Err("Voice is unavailable. Check Settings > Voice.".into());
-    }
-    drop(settings);
     let v = voice(app);
-    if let Some(listener) = lock(&v.runtime).as_ref().and_then(|r| r.listener.as_ref()) {
-        v.pushed.store(true, Ordering::SeqCst);
-        listener.send(Control::ListenNow);
-        return Ok(());
-    }
-    seed_from_bundle(app);
-    if !models::SPEECH.installed(&v.models) {
-        ensure_models(app);
-        return Err(
-            "Voice models are being prepared. Use the microphone again when they’re ready.".into(),
-        );
-    }
+    let runtime = lock(&v.runtime);
+    let Some(listener) = runtime.as_ref().and_then(|r| r.listener.as_ref()) else {
+        return Err("Voice is not ready. Check the speech models in Settings > Voice.".into());
+    };
     v.pushed.store(true, Ordering::SeqCst);
-    refresh(app);
+    listener.send(Control::ListenNow);
     Ok(())
 }
 
@@ -931,8 +960,6 @@ pub fn stop(app: &AppHandle) {
         l.send(Control::Cancel);
     }
     stop_speaking(app);
-    let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || refresh(&handle));
     if mascot::current(app) == duskie_core::MascotState::Listening {
         mascot::dispatch(app, MascotEvent::Cancelled);
     }
@@ -941,6 +968,8 @@ pub fn stop(app: &AppHandle) {
 fn stop_speaking(app: &AppHandle) {
     let v = voice(app);
     lock(&v.speaking).take();
+    // So conversation follow-up does not reopen the mic after a barge/stop.
+    lock(&v.asked_by_voice).take();
     if let Some(s) = lock(&v.runtime).as_ref().and_then(|r| r.speaker.as_ref()) {
         s.stop();
     }
@@ -961,6 +990,7 @@ pub fn begin_answer(app: &AppHandle, id: &str, by_voice: bool) -> bool {
     };
     *lock(&v.speaking) = Some((id.to_owned(), utterance));
     *lock(&v.asked_by_voice) = by_voice.then(|| id.to_owned());
+    log::info!("voice: speaking answer {}", &id[..id.len().min(8)]);
     true
 }
 
@@ -975,6 +1005,13 @@ fn with_answer(app: &AppHandle, id: &str, f: impl FnOnce(&Speaker, u64)) {
 }
 
 pub fn answer_text(app: &AppHandle, id: &str, text: &str) {
+    if !text.trim().is_empty()
+        && lock(&voice(app).asked_by_voice).as_deref() == Some(id)
+        && let Some(ended) = lock(&WORDS_FROM).take()
+    {
+        let ms = ended.elapsed().as_millis() as u64;
+        crate::timings::record(app, crate::timings::SPEECH_TO_FIRST_WORD, ms);
+    }
     with_answer(app, id, |s, u| s.push(u, text));
 }
 
@@ -987,23 +1024,27 @@ pub fn answer_done(app: &AppHandle, id: &str, error: Option<&str>) {
         s.finish(u);
         spoke = true;
     });
-    let conversation = lock(&app.state::<AppState>().settings).voice.conversation;
+    let (conversation, wait) = {
+        let state = app.state::<AppState>();
+        let s = lock(&state.settings);
+        (s.voice.conversation, s.voice.reply_wait.clamp(3, 30))
+    };
     // Keep listening only after a question that was spoken, never a typed one.
     let asked_by_voice = lock(&voice(app).asked_by_voice).as_deref() == Some(id);
     if spoke && conversation && asked_by_voice && error.is_none() {
         let (app, id) = (app.clone(), id.to_owned());
         // Listen for a reply once the answer has been read out, unless the
-        // user moved on (closed Ask, or another answer started).
+        // user moved on (Esc, typing, or another answer started). The compact
+        // island answers without opening Ask, so Ask need not be open.
         listen_after_speaking(
             &app,
             move |app| {
-                ask::is_open(app)
-                    && !user_typing(app)
-                    && lock(&voice(app).speaking)
-                        .as_ref()
-                        .is_some_and(|(chat, _)| *chat == id)
+                // speaking clears when TTS finishes queueing; asked_by_voice
+                // lasts until a new answer or stop.
+                !user_typing(app)
+                    && lock(&voice(app).asked_by_voice).as_deref() == Some(id.as_str())
             },
-            Some(REPLY_WAIT),
+            Some(std::time::Duration::from_secs(u64::from(wait))),
         );
     }
 }
@@ -1018,10 +1059,13 @@ fn listen_after_speaking(
     let app = app.clone();
     std::thread::spawn(move || {
         let busy = || {
-            lock(&voice(&app).runtime)
-                .as_ref()
-                .and_then(|r| r.speaker.as_ref())
-                .is_some_and(Speaker::busy)
+            let v = voice(&app);
+            // Wait through synth too, not only samples already in the queue.
+            lock(&v.speaking).is_some()
+                || lock(&v.runtime)
+                    .as_ref()
+                    .and_then(|r| r.speaker.as_ref())
+                    .is_some_and(Speaker::busy)
         };
         wait_until_quiet(busy, QUIET_HOLD, MAX_SPEECH);
         if !still_wanted(&app) {
@@ -1042,8 +1086,37 @@ fn listen_after_speaking(
     });
 }
 
-/// How long the mic waits for a spoken reply after an answer.
-const REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+/// A reply that closes the conversation instead of asking something.
+fn ends_conversation(text: &str) -> bool {
+    let t: String = text
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect();
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    const ENDS: &[&str] = &[
+        "thats all",
+        "that is all",
+        "thanks",
+        "thank you",
+        "thanks duskie",
+        "thank you duskie",
+        "stop",
+        "stop listening",
+        "never mind",
+        "nevermind",
+        "no thanks",
+        "nothing",
+        "bye",
+        "goodbye",
+        "ok thanks",
+        "okay thanks",
+        "im done",
+        "done",
+    ];
+    ENDS.contains(&t.as_str())
+}
+
 /// A key pressed in Ask this recently counts as typing.
 const TYPING_GRACE_MS: u64 = 3000;
 
@@ -1101,17 +1174,94 @@ const CHOICE_WAIT: std::time::Duration = std::time::Duration::from_secs(6);
 const SPEAK_FROM_PRIORITY: i32 = 50;
 
 fn suggestion_speech_blocked(app: &AppHandle) -> bool {
+    let v = voice(app);
     mascot::current(app) == duskie_core::MascotState::Listening
-        || lock(&voice(app).speaking).is_some()
+        || lock(&v.speaking).is_some()
+        || lock(&v.runtime)
+            .as_ref()
+            .and_then(|r| r.speaker.as_ref())
+            .is_some_and(Speaker::busy)
         || !lock(&app.state::<AppState>().chats).is_empty()
+        || media_playback_likely()
+}
+
+/// Foreground looks like video/music the user is watching - don't talk over it.
+/// Card can still show; only the spoken prompt is skipped. True peak-meter
+/// detection (WASAPI sessions) can replace this title/exe heuristic later.
+fn media_playback_likely() -> bool {
+    let Ok(win) = active_win_pos_rs::get_active_window() else {
+        return false;
+    };
+    if win.process_id == u64::from(std::process::id()) {
+        return false;
+    }
+    let title = win.title.to_lowercase();
+    let exe = win
+        .process_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    const TITLE_HINTS: &[&str] = &[
+        "youtube",
+        "netflix",
+        "prime video",
+        "disney+",
+        "disney plus",
+        "hulu",
+        "twitch",
+        "vimeo",
+        "spotify",
+        " - vlc",
+        "media player",
+        "plex",
+        "crunchyroll",
+        "hbo ",
+        "max -",
+    ];
+    const EXE_HINTS: &[&str] = &[
+        "vlc.exe",
+        "spotify.exe",
+        "wmplayer.exe",
+        "microsoft.media.player.exe",
+        "moviesandtv.exe",
+        "plex.exe",
+        "potplayer",
+        "mpv.exe",
+    ];
+    TITLE_HINTS.iter().any(|h| title.contains(h)) || EXE_HINTS.iter().any(|h| exe.contains(h))
+}
+
+/// The card went: stop waiting for a spoken choice. A card dismissed or
+/// acted on also stops the voice; one that timed out lets the headline
+/// finish (`stop_voice` false).
+pub fn silence_suggestion(app: &AppHandle, stop_voice: bool) {
+    let v = voice(app);
+    if lock(&v.choosing).take().is_none() {
+        return;
+    }
+    restore_interrupt(app);
+    *lock(&v.detailed) = None;
+    if stop_voice {
+        stop_speaking(app);
+    }
+    if let Some(l) = lock(&v.runtime).as_ref().and_then(|r| r.listener.as_ref()) {
+        l.send(Control::Cancel);
+    }
+}
+
+/// Hover used to read details aloud after the headline. That TTS runs the
+/// echo guard mute while the mic is open for "not now", so details stay on
+/// the card only - never spoken during a choice wait.
+pub fn read_details(app: &AppHandle, hovered: bool) {
+    let _ = (app, hovered);
 }
 
 /// Reads a suggestion aloud ("Report.pdf downloaded. Say open, show in
 /// folder, or not now.") and takes a spoken choice.
 pub fn offer_spoken(app: &AppHandle, ui: &crate::state::Suggestion, priority: i32) {
     let settings = lock(&app.state::<AppState>().settings).voice.clone();
-    if !settings.enabled
-        || !settings.speak_suggestions
+    if !settings.speak_suggestions
         || priority < SPEAK_FROM_PRIORITY
         || ui.options.is_empty()
         || ask::is_open(app)
@@ -1126,9 +1276,17 @@ pub fn offer_spoken(app: &AppHandle, ui: &crate::state::Suggestion, priority: i3
         let Some(speaker) = runtime.as_ref().and_then(|r| r.speaker.as_ref()) else {
             return;
         };
-        speaker.say(&spoken_prompt(&ui.title, &ui.detail, &ui.options));
+        let Some(listener) = runtime.as_ref().and_then(|r| r.listener.as_ref()) else {
+            // No microphone: never ask for an answer that cannot be heard.
+            speaker.say(ui.title.trim());
+            return;
+        };
+        // You can answer while it is still talking.
+        listener.send(Control::Interrupt(true));
+        speaker.say(&spoken_prompt(&ui.title, &ui.options));
     }
     *lock(&v.speaking) = None;
+    *lock(&v.detailed) = None;
     let (id, labels) = (ui.id.clone(), ui.options.clone());
     *lock(&v.choosing) = Some((id.clone(), labels));
     let wanted_id = id.clone();
@@ -1150,6 +1308,7 @@ pub fn offer_spoken(app: &AppHandle, ui: &crate::state::Suggestion, priority: i3
             .is_some_and(|(cid, _)| *cid == id);
         if stale {
             lock(&v.choosing).take();
+            restore_interrupt(&app);
             if let Some(l) = lock(&v.runtime).as_ref().and_then(|r| r.listener.as_ref()) {
                 l.send(Control::Cancel);
             }
@@ -1157,14 +1316,113 @@ pub fn offer_spoken(app: &AppHandle, ui: &crate::state::Suggestion, priority: i3
     });
 }
 
-/// "Report.pdf. Downloaded, 2 MB. Say open, show in folder, or not now."
-pub fn spoken_prompt(title: &str, detail: &str, options: &[String]) -> String {
-    let mut out = title.trim().trim_end_matches('.').to_owned();
-    let detail = detail.replace('·', ",");
-    if !detail.trim().is_empty() {
-        out.push_str(". ");
-        out.push_str(detail.trim().trim_end_matches('.'));
+/// Talking over Duskie goes back to what Settings say once a spoken
+/// suggestion is over.
+fn restore_interrupt(app: &AppHandle) {
+    if let Some(r) = lock(&voice(app).runtime).as_ref()
+        && let Some(l) = r.listener.as_ref()
+    {
+        l.send(Control::Interrupt(r.key.interrupt));
     }
+}
+
+/// Something was heard that is not a choice: keep waiting for one while
+/// the card is up. The mic reopens without counting as a question.
+fn keep_waiting(app: &AppHandle, id: String, labels: Vec<String>) {
+    if crate::suggestions::current(app).is_none_or(|s| s.id != id) {
+        restore_interrupt(app);
+        return;
+    }
+    let v = voice(app);
+    *lock(&v.choosing) = Some((id, labels));
+    let runtime = lock(&v.runtime);
+    let speaking = runtime
+        .as_ref()
+        .and_then(|r| r.speaker.as_ref())
+        .is_some_and(Speaker::busy);
+    // While it talks, talking over it is heard again on its own.
+    if !speaking && let Some(l) = runtime.as_ref().and_then(|r| r.listener.as_ref()) {
+        l.send(Control::ListenNow);
+    }
+}
+
+/// True while any speaker still has audio queued or playing.
+pub fn speaker_busy(app: &AppHandle) -> bool {
+    let v = voice(app);
+    lock(&v.greeter).as_ref().is_some_and(Speaker::busy)
+        || lock(&v.runtime)
+            .as_ref()
+            .and_then(|r| r.speaker.as_ref())
+            .is_some_and(Speaker::busy)
+}
+
+/// Pause the suggestion dismiss clock only while the prompt (or details)
+/// are still playing. Once quiet, the fill drains so the card can time out
+/// even if the mic is open for "not now".
+pub fn suggestion_dismiss_held(app: &AppHandle) -> bool {
+    speaker_busy(app)
+}
+
+/// A reply that is basically just a choice ("open", "open it", "not now"),
+/// not a sentence that happens to hold one ("can you open the door").
+pub fn is_short_reply(text: &str, labels: &[String]) -> bool {
+    let words = |s: &str| s.split_whitespace().count();
+    let longest = labels.iter().map(|l| words(l)).max().unwrap_or(1).max(2);
+    let n = words(text);
+    n > 0 && n <= longest + 1
+}
+
+/// Short replies match as-is. Longer ones often start with the end of the
+/// spoken prompt ("…or not now?") before the real answer - try the tail.
+/// Only a trailing dismiss, or a reply that ends with an option name, counts
+/// so "open the door please" stays unclear.
+pub fn pick_spoken_choice(text: &str, labels: &[String]) -> Choice {
+    if is_short_reply(text, labels) {
+        return match_choice(text, labels);
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let longest = labels
+        .iter()
+        .map(|l| l.split_whitespace().count())
+        .max()
+        .unwrap_or(1)
+        .max(2);
+    let take = (longest + 1).min(words.len());
+    if take == 0 {
+        return Choice::Unclear;
+    }
+    let tail = words[words.len() - take..].join(" ");
+    if !is_short_reply(&tail, labels) {
+        return Choice::Unclear;
+    }
+    match match_choice(&tail, labels) {
+        Choice::Dismiss => Choice::Dismiss,
+        Choice::Option(i) => {
+            let norm = |s: &str| -> String {
+                s.to_lowercase()
+                    .chars()
+                    .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+                    .collect::<String>()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let label = labels.get(i).map(|l| norm(l)).unwrap_or_default();
+            let said = norm(&tail);
+            if !label.is_empty() && (said == label || said.ends_with(&format!(" {label}"))) {
+                Choice::Option(i)
+            } else {
+                Choice::Unclear
+            }
+        }
+        Choice::Unclear => Choice::Unclear,
+    }
+}
+
+/// Only the headline is read, so it ends about when the card would go:
+/// "Report.pdf downloaded. Say open, show in folder, or not now."
+pub fn spoken_prompt(title: &str, options: &[String]) -> String {
+    let mut out = title.trim().trim_end_matches('.').to_owned();
     let names: Vec<String> = options.iter().take(3).map(|o| o.to_lowercase()).collect();
     out.push_str(". Say ");
     out.push_str(&names.join(", "));
@@ -1319,10 +1577,14 @@ pub fn download(app: &AppHandle) -> Result<(), String> {
     let app = app.clone();
     std::thread::spawn(move || {
         let v = voice(&app);
-        seed_from_bundle(&app);
         let mut failure = None;
         // Greeting needs the voice; wake/ASR can follow.
-        let order = [&models::VOICE, &models::WAKE, &models::SPEECH];
+        let order = [
+            &models::VOICE,
+            &models::WAKE,
+            &models::SPEECH,
+            &models::FINAL,
+        ];
         for model in order {
             if model.installed(&v.models) {
                 continue;
@@ -1353,6 +1615,15 @@ pub fn download(app: &AppHandle) -> Result<(), String> {
                 failure = Some(e.to_string());
                 break;
             }
+            // Open welcome as soon as speech is usable; keep downloading the rest.
+            if model.id == models::VOICE.id && failure.is_none() {
+                emit_state(&app);
+                let pending = voice(&app).pending_welcome_greet.load(Ordering::SeqCst);
+                let onboarded = lock(&app.state::<AppState>().settings).onboarded;
+                if pending || !onboarded {
+                    ask::ensure_welcome(&app);
+                }
+            }
         }
         v.downloading.store(false, Ordering::SeqCst);
         crate::activity::report(
@@ -1381,13 +1652,9 @@ pub fn download(app: &AppHandle) -> Result<(), String> {
         );
         if let Some(ref err) = failure {
             log::warn!("voice models: {err}");
-            *lock(&v.last_error) = Some(err.clone());
-            if v.pushed.swap(false, Ordering::SeqCst) {
-                emit_heard(&app, String::new(), true);
-            }
         } else {
-            refresh(&app);
         }
+        refresh(&app);
         emit_state(&app);
         let pending = voice(&app).pending_welcome_greet.load(Ordering::SeqCst);
         let onboarded = lock(&app.state::<AppState>().settings).onboarded;
@@ -1404,6 +1671,21 @@ pub fn cancel_download(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn short_closings_end_a_conversation() {
+        for t in ["That's all.", "Thanks, Duskie!", "never mind", "Stop"] {
+            assert!(ends_conversation(t), "{t}");
+        }
+        for t in [
+            "thanks, now open Spotify",
+            "stop the server on port 3000",
+            "what's next",
+        ] {
+            assert!(!ends_conversation(t), "{t}");
+        }
+    }
+
     #[test]
     fn a_pause_between_sentences_is_not_the_end() {
         use std::time::Duration;
@@ -1440,19 +1722,28 @@ mod tests {
     }
 
     #[test]
-    fn fixes_words_voice_gets_wrong() {
-        let fixes = "horsepot = hotspot, bad line\nsidekik = Duskie";
+    fn extra_names_rewrite_to_the_assistant() {
+        let fixes = "desky, desuki";
+        assert_eq!(apply_fixes("hey desky", fixes, "Duskie"), "hey Duskie");
         assert_eq!(
-            apply_fixes("Turn on Horsepot please", fixes),
-            "Turn on hotspot please"
+            apply_fixes("Desuki open mail", fixes, "Duskie"),
+            "Duskie open mail"
         );
         assert_eq!(
-            apply_fixes("horsepots", fixes),
-            "horsepots",
+            apply_fixes("deskys", fixes, "Duskie"),
+            "deskys",
             "whole words only"
         );
-        assert_eq!(apply_fixes("no change", ""), "no change");
-        assert_eq!(apply_fixes("hey sidekik", fixes), "hey Duskie");
+        assert_eq!(apply_fixes("no change", "", "Duskie"), "no change");
+        assert_eq!(apply_fixes("hey desky", "desky", "Orbi"), "hey Orbi");
+    }
+
+    #[test]
+    fn name_aliases_are_a_comma_list() {
+        assert_eq!(
+            name_aliases_from_fixes("desky, desuki\ndeskie"),
+            vec!["desky".to_owned(), "desuki".to_owned(), "deskie".to_owned()]
+        );
     }
 
     use super::*;
@@ -1486,14 +1777,43 @@ mod tests {
     }
 
     #[test]
+    fn takes_only_short_replies() {
+        let l = labels(&["Open", "Show in folder"]);
+        assert!(is_short_reply("open", &l));
+        assert!(is_short_reply("open it", &l));
+        assert!(is_short_reply("show in folder", &l));
+        assert!(is_short_reply("not now", &l));
+        assert!(!is_short_reply("can you open the door please", &l));
+        assert!(!is_short_reply("", &l));
+    }
+
+    #[test]
+    fn picks_choice_after_prompt_echo() {
+        let l = labels(&["Pull"]);
+        // ASR often glues the spoken prompt onto the answer.
+        assert_eq!(
+            pick_spoken_choice("or not now? Not now.", &l),
+            Choice::Dismiss
+        );
+        assert_eq!(
+            pick_spoken_choice("Say pull, or not now. Pull.", &l),
+            Choice::Option(0)
+        );
+        let open = labels(&["Open", "Show in folder"]);
+        assert_eq!(
+            pick_spoken_choice("can you open the door please", &open),
+            Choice::Unclear
+        );
+    }
+
+    #[test]
     fn reads_a_suggestion_aloud() {
         assert_eq!(
             spoken_prompt(
-                "report.pdf",
-                "Downloaded · 2 MB",
+                "report.pdf downloaded",
                 &labels(&["Open", "Show in folder"])
             ),
-            "report.pdf. Downloaded , 2 MB. Say open, show in folder, or not now."
+            "report.pdf downloaded. Say open, show in folder, or not now."
         );
     }
 }

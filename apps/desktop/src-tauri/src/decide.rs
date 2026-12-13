@@ -149,6 +149,8 @@ mod tests {
 
     fn proposal() -> Proposal {
         Proposal {
+            compact: false,
+            silent: false,
             skill_id: "dev.open".into(),
             skill_ids: vec!["dev.open".into()],
             title: "Dev server on port 3000".into(),

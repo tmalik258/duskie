@@ -9,8 +9,12 @@ pub async fn voice_status(app: AppHandle) -> CmdResult<crate::voice::VoiceStatus
 }
 
 #[tauri::command]
-pub fn voice_download(app: AppHandle) -> CmdResult<()> {
-    crate::voice::download(&app)
+pub async fn voice_download(app: AppHandle) -> CmdResult<()> {
+    off_ui(move || {
+        crate::voice::seed_from_bundle(&app);
+        crate::voice::download(&app)
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -19,8 +23,8 @@ pub fn voice_cancel_download(app: AppHandle) {
 }
 
 #[tauri::command]
-pub async fn voice_listen(app: AppHandle) -> CmdResult<()> {
-    super::off_ui(move || crate::voice::listen(&app)).await?
+pub fn voice_listen(app: AppHandle) -> CmdResult<()> {
+    crate::voice::listen(&app)
 }
 
 #[tauri::command]
@@ -36,37 +40,28 @@ pub fn voice_welcome(app: AppHandle) -> crate::voice::WelcomeSpeech {
 
 /// Speaks welcome step `step` (Next and Back in the welcome).
 #[tauri::command]
-pub async fn voice_welcome_step(app: AppHandle, step: u32) -> CmdResult<()> {
-    super::off_ui(move || {
-        if !lock(&app.state::<AppState>().settings).onboarded {
-            crate::voice::speak_welcome_step(&app, step);
-        }
-    })
-    .await
+pub fn voice_welcome_step(app: AppHandle, step: u32) {
+    if !lock(&app.state::<AppState>().settings).onboarded {
+        crate::voice::speak_welcome_step(&app, step);
+    }
 }
 
 /// Says a short line, such as "Done. Composio is connected."
 #[tauri::command]
-pub async fn voice_say(app: AppHandle, text: String) -> CmdResult<()> {
-    super::off_ui(move || {
-        let text: String = text.chars().take(200).collect();
-        crate::voice::say_now(&app, &text);
-    })
-    .await
+pub fn voice_say(app: AppHandle, text: String) {
+    let text: String = text.chars().take(200).collect();
+    crate::voice::say_now(&app, &text);
 }
 
 /// Reads one answer aloud, markdown stripped. Stops whatever was speaking.
 #[tauri::command]
-pub async fn voice_read(app: AppHandle, text: String) -> CmdResult<()> {
-    super::off_ui(move || {
-        crate::voice::stop(&app);
-        let plain = plain_text(&text);
-        let text: String = plain.chars().take(4000).collect();
-        if !text.trim().is_empty() {
-            crate::voice::say_now(&app, &text);
-        }
-    })
-    .await
+pub fn voice_read(app: AppHandle, text: String) {
+    crate::voice::stop(&app);
+    let plain = plain_text(&text);
+    let text: String = plain.chars().take(4000).collect();
+    if !text.trim().is_empty() {
+        crate::voice::say_now(&app, &text);
+    }
 }
 
 /// Answer text as it should sound: no markdown marks, code or link targets.
@@ -124,6 +119,55 @@ pub async fn voice_test(app: AppHandle) -> CmdResult<()> {
     tauri::async_runtime::spawn_blocking(move || crate::voice::test(&app))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn voice_enroll_state(app: AppHandle) -> crate::voice_enroll::EnrollState {
+    crate::voice_enroll::state(&app)
+}
+
+/// Records one take (the name, or sentence `sentence`) from the microphone.
+/// `more` records for an "Add samples" round.
+#[tauri::command]
+pub async fn voice_enroll_record(
+    app: AppHandle,
+    sentence: Option<usize>,
+    more: Option<bool>,
+) -> CmdResult<crate::voice_enroll::EnrollState> {
+    let more = more.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || crate::voice_enroll::record(&app, sentence, more))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Learns from the takes and drops them.
+#[tauri::command]
+pub async fn voice_enroll_finish(
+    app: AppHandle,
+    more: Option<bool>,
+) -> CmdResult<crate::voice_enroll::EnrollState> {
+    let more = more.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || crate::voice_enroll::finish(&app, more))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The teach card opened: the wake word pauses while it is up.
+#[tauri::command]
+pub fn voice_enroll_open(app: AppHandle) {
+    crate::voice_enroll::open(&app);
+}
+
+/// Drops takes in progress; a taught voice stays.
+#[tauri::command]
+pub fn voice_enroll_cancel(app: AppHandle) -> crate::voice_enroll::EnrollState {
+    crate::voice_enroll::cancel(&app)
+}
+
+/// Forgets the taught voice.
+#[tauri::command]
+pub fn voice_enroll_reset(app: AppHandle) -> crate::voice_enroll::EnrollState {
+    crate::voice_enroll::reset(&app)
 }
 
 /// A key was pressed in Ask; keeps the mic closed while the user types.

@@ -25,7 +25,7 @@ pub struct OpenAiCompat {
 }
 
 /// Cloud providers with an OpenAI-compatible API: (id, base URL, default model).
-pub const CLOUD: [(&str, &str, &str); 3] = [
+pub const CLOUD: [(&str, &str, &str); 5] = [
     (
         "gemini",
         "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -41,6 +41,8 @@ pub const CLOUD: [(&str, &str, &str); 3] = [
         "https://openrouter.ai/api/v1",
         "openrouter/auto",
     ),
+    ("openai", "https://api.openai.com/v1", "gpt-5-mini"),
+    ("xai", "https://api.x.ai/v1", "grok-4-fast"),
 ];
 
 /// Cloud models take far longer prompts than a laptop's local model.
@@ -160,8 +162,23 @@ impl OpenAiCompat {
             .max(2_000)
     }
 
-    /// Models the server offers, or None when it is not reachable.
+    /// Models the server offers, or None when it is not reachable. Kept for
+    /// a minute per server; callers asking at once share one request.
     pub async fn models(&self) -> Option<Vec<String>> {
+        static MODELS: std::sync::LazyLock<crate::cache::Cache<Vec<String>>> =
+            std::sync::LazyLock::new(|| crate::cache::Cache::new(Duration::from_secs(60)));
+        MODELS
+            .get_or_fetch(&self.base_url, |_| async {
+                self.fetch_models()
+                    .await
+                    .map(|value| crate::cache::Fetched::Fresh { value, etag: None })
+                    .ok_or(())
+            })
+            .await
+            .ok()
+    }
+
+    async fn fetch_models(&self) -> Option<Vec<String>> {
         let resp = self
             .client
             .get(format!("{}/models", self.base_url))
@@ -183,6 +200,17 @@ impl OpenAiCompat {
                 })
                 .unwrap_or_default(),
         )
+    }
+
+    /// Sends a chat request; cloud providers go through the rate limiter,
+    /// a local server answers directly.
+    async fn post_chat(&self, body: &Value) -> Result<reqwest::Response, AiError> {
+        let url = format!("{}/chat/completions", self.base_url);
+        if self.keyed {
+            crate::limit::send(self.id, || self.client.post(&url).json(body)).await
+        } else {
+            Ok(self.client.post(&url).json(body).send().await?)
+        }
     }
 
     pub async fn pick_model(&self) -> Result<String, AiError> {
@@ -214,12 +242,15 @@ impl OpenAiCompat {
             messages.push(json!({"role": "system", "content": system}));
         }
         messages.extend(req.messages.iter().map(|m| json!(m)));
-        if let (Some(data), Some(last)) = (req.image_base64(), messages.last_mut()) {
+        let images = req.images_base64();
+        if let (false, Some(last)) = (images.is_empty(), messages.last_mut()) {
             let text = last["content"].clone();
-            last["content"] = json!([
-                { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{data}") } },
-                { "type": "text", "text": text },
-            ]);
+            let mut parts: Vec<Value> = images
+                .into_iter()
+                .map(|data| json!({ "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{data}") } }))
+                .collect();
+            parts.push(json!({ "type": "text", "text": text }));
+            last["content"] = Value::Array(parts);
         }
         json!({"model": model, "stream": stream, "messages": messages})
     }
@@ -231,12 +262,7 @@ impl OpenAiCompat {
         if let (Some(b), Some(e)) = (body.as_object_mut(), extra.as_object()) {
             b.extend(e.clone());
         }
-        let resp = self
-            .client
-            .post(format!("{}/chat/completions", self.base_url))
-            .json(&body)
-            .send()
-            .await?;
+        let resp = self.post_chat(&body).await?;
         let v: Value = sse::check(resp).await?.json().await?;
         Ok(v["choices"][0]["message"]["content"]
             .as_str()
@@ -312,7 +338,7 @@ pub async fn warm_models(base_url: &str, models: &[String]) {
                     .json(&json!({
                         "model": model,
                         "prompt": "",
-                        "keep_alive": "30m",
+                        "keep_alive": "8m",
                         "stream": false,
                     }))
                     .send()
@@ -787,14 +813,9 @@ impl OpenAiCompat {
         gap: &str,
         cancel: &CancellationToken,
     ) -> Result<Round, AiError> {
-        let send = self
-            .client
-            .post(format!("{}/chat/completions", self.base_url))
-            .json(body)
-            .send();
         let resp = tokio::select! {
             _ = cancel.cancelled() => return Err(AiError::Cancelled),
-            resp = send => resp?,
+            resp = self.post_chat(body) => resp?,
         };
         let resp = sse::check(resp).await?;
         let mut raw = String::new();
@@ -1147,11 +1168,11 @@ mod tests {
         let body = json!({
             "model": "qwen3:4b",
             "prompt": "",
-            "keep_alive": "30m",
+            "keep_alive": "8m",
             "stream": false,
         });
         assert_eq!(body["stream"], false);
-        assert_eq!(body["keep_alive"], "30m");
+        assert_eq!(body["keep_alive"], "8m");
         assert_eq!(body["prompt"], "");
     }
 
@@ -1218,6 +1239,7 @@ mod tests {
                 system: "Be brief.".into(),
                 messages: vec![Message::user("hi")],
                 image: None,
+                more_images: Vec::new(),
                 think: false,
             },
             true,
@@ -1470,6 +1492,7 @@ mod tests {
                     system: "s".into(),
                     messages: vec![Message::user("my issues?")],
                     image: None,
+                    more_images: Vec::new(),
                     think: false,
                 },
                 &list_tool(),
@@ -1527,6 +1550,7 @@ mod tests {
                     system: String::new(),
                     messages: vec![Message::user("two at once")],
                     image: None,
+                    more_images: Vec::new(),
                     think: false,
                 },
                 &list_tool(),
@@ -1572,6 +1596,7 @@ mod tests {
                     system: String::new(),
                     messages: vec![Message::user("loop")],
                     image: None,
+                    more_images: Vec::new(),
                     think: false,
                 },
                 &list_tool(),

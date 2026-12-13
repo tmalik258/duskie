@@ -165,6 +165,8 @@ fn offer_held(app: &AppHandle, held: &[Held]) {
     crate::suggestions::offer(
         app,
         Proposal {
+            compact: false,
+            silent: false,
             skill_id: "focus.done".into(),
             skill_ids: vec!["focus.done".into()],
             title: "While you focused".into(),

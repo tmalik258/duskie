@@ -77,6 +77,10 @@ pub struct Settings {
     /// clipboard, pause, settings). A leading `-` turns one off without
     /// clearing the combo; empty means no binding yet.
     pub shortcuts: BTreeMap<String, String>,
+    /// Which set of default shortcuts the saved ones were made from. A file
+    /// without it is from before version 1, so it reads as 0.
+    #[serde(default)]
+    pub shortcuts_version: u32,
     /// Where projects and files open: an editor id ("cursor", "pycharm"),
     /// or "auto" for the one used most this week.
     pub code_editor: String,
@@ -100,8 +104,6 @@ pub struct Settings {
     /// Apps connected directly over MCP, preferred over Composio.
     pub direct_servers: Vec<DirectServer>,
     pub semantic_search: SemanticSearch,
-    /// The new island look; off by default.
-    pub redesign: Redesign,
     /// MCP servers the user connected directly (stdio), preferred over Composio.
     pub direct_mcp: DirectMcp,
     /// The first-run welcome was finished or skipped.
@@ -146,7 +148,7 @@ pub struct Settings {
     pub answer_style: String,
     /// The user works with code: technical answers and setup. None: not asked.
     pub codes: Option<bool>,
-    /// What the assistant is called and answers to ("Hey Orbi"). The app
+    /// What the assistant is called and answers to ("Orbi"). The app
     /// itself stays Duskie.
     pub assistant_name: String,
     /// Learn from choices (links, files, suggestions, routines). Off: nothing
@@ -289,6 +291,8 @@ impl Default for MailAccountSettings {
 }
 
 impl Default for NotificationSettings {
+    /// On from the start: nothing changes until Windows is silenced, and
+    /// then only what matters comes up.
     fn default() -> Self {
         Self {
             enabled: false,
@@ -315,13 +319,6 @@ pub const DEFAULT_DENY_APPS: &[&str] = &[
     "snippingtool.exe",
     "screenclippinghost.exe",
 ];
-
-/// Switches for the new island look. Off until it is ready for everyone.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Redesign {
-    pub enabled: bool,
-}
 
 /// One MCP server started as a program on this PC (no shell).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -392,18 +389,21 @@ pub struct ComposioSettings {
     pub headers: BTreeMap<String, String>,
 }
 
-/// Push-to-talk is available by default. Wake-word listening and automatic
-/// speech start when enabled. Speech models are prepared when needed.
+/// Voice: wake word on by default. Speech models download on launch when
+/// missing. The microphone is always available for push-to-talk (mic button),
+/// but passive listening only when wake word is on and Duskie is not paused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VoiceSettings {
     pub enabled: bool,
-    /// Listen for "Hey Duskie". Off leaves push to talk in Ask mode.
+    /// Listen for "Duskie" (with or without "hey"). Off means push to talk only.
     pub wake_word: bool,
     /// Read answers aloud when the question was spoken.
     pub speak_answers: bool,
     /// After a spoken answer, listen for a reply without the wake phrase.
     pub conversation: bool,
+    /// Seconds of silence after an answer before the conversation ends.
+    pub reply_wait: u32,
     /// Read suggestions aloud and take a spoken choice ("open", "not now").
     pub speak_suggestions: bool,
     /// Talking over a spoken answer stops it and listens.
@@ -421,8 +421,16 @@ pub struct VoiceSettings {
     /// previous default moves once; a voice picked on purpose is kept.
     #[serde(default = "voice_model_v1")]
     pub model: u32,
-    /// Words voice gets wrong, comma separated: "horsepot = hotspot".
+    /// Extra wake names, comma separated: "desky, desuki, deskie".
     pub fixes: String,
+    /// Old Live switch, kept so older settings files load. Live answers are
+    /// always on now.
+    pub live: bool,
+    /// Keep Live conversations in Ask history (text only, never audio).
+    pub live_history: bool,
+    /// Only questions in the voice you taught Duskie are answered. Needs a
+    /// taught voice.
+    pub only_me: bool,
 }
 
 /// Settings saved before the v1.0 voice model had no `model` field.
@@ -434,6 +442,10 @@ pub const VOICE_MODEL: u32 = 4;
 /// Default voice before [`VOICE_MODEL`] 4 (Supertonic launch default).
 const PREVIOUS_DEFAULT_VOICE: &str = "f5";
 
+/// Common ASR mishearings of "Duskie", filled into Words voice gets wrong
+/// by default. A comma list of names; rename the assistant and update it.
+pub const DEFAULT_VOICE_FIXES: &str = "desky, desuki, deskie, deski, duskee, dusuke, desuke";
+
 impl Default for VoiceSettings {
     fn default() -> Self {
         Self {
@@ -442,12 +454,16 @@ impl Default for VoiceSettings {
             speak_answers: false,
             listening_style: "compact".into(),
             conversation: true,
+            reply_wait: 8,
             speak_suggestions: false,
             interrupt: true,
             voice: "f4".into(),
             speed: 1.0,
             model: VOICE_MODEL,
-            fixes: String::new(),
+            fixes: DEFAULT_VOICE_FIXES.into(),
+            live: false,
+            live_history: true,
+            only_me: false,
         }
     }
 }
@@ -470,9 +486,12 @@ pub struct AiSettings {
     pub groq: CloudPref,
     /// One key for hundreds of models, some free.
     pub openrouter: CloudPref,
+    /// OpenAI's API with the user's key.
+    pub openai: CloudPref,
+    /// xAI Grok with the user's key.
+    pub xai: CloudPref,
     pub semif: SemIfPref,
-    /// Let a local model rank suggestions in the background. Legacy default-on
-    /// profiles ask for a fresh opt-in through this setting.
+    /// Let SemIf or the local model rank suggestion options.
     pub background_ranking: bool,
     /// New Ask chats start with This PC only on: the chat stays on the
     /// local model and is never handed to a cloud agent. Each chat can
@@ -552,7 +571,7 @@ pub struct SemIfPref {
     pub gguf: String,
 }
 
-pub const AI_PROVIDERS: [&str; 7] = [
+pub const AI_PROVIDERS: [&str; 9] = [
     "local",
     "gemini",
     "groq",
@@ -560,6 +579,8 @@ pub const AI_PROVIDERS: [&str; 7] = [
     "codex",
     "anthropic",
     "openrouter",
+    "openai",
+    "xai",
 ];
 
 /// A cloud model reached with an API key kept in Credential Manager. On
@@ -583,6 +604,8 @@ impl Default for AiSettings {
             gemini: CloudPref::default(),
             groq: CloudPref::default(),
             openrouter: CloudPref::default(),
+            openai: CloudPref::default(),
+            xai: CloudPref::default(),
             semif: SemIfPref::default(),
             background_ranking: false,
             local_only: false,
@@ -704,7 +727,8 @@ pub struct SkillPref {
 }
 
 /// Sensors that only run when switched on explicitly.
-/// Sensors that require the user to opt in.
+/// Sensors that start switched off. Empty: every sensor is on unless the user
+/// turns it off.
 pub const SENSORS_OFF_BY_DEFAULT: [&str; 1] = ["claude_code"];
 
 pub const THEMES: [&str; 8] = [
@@ -741,6 +765,7 @@ impl Default for Settings {
             skills: BTreeMap::new(),
             palette_hotkey: DEFAULT_PALETTE_HOTKEY.into(),
             shortcuts: default_shortcuts(),
+            shortcuts_version: SHORTCUTS_VERSION,
             code_editor: "auto".into(),
             code_folders: Vec::new(),
             saved_projects: Vec::new(),
@@ -753,7 +778,6 @@ impl Default for Settings {
             composio: ComposioSettings::default(),
             direct_servers: Vec::new(),
             semantic_search: SemanticSearch::default(),
-            redesign: Redesign::default(),
             direct_mcp: DirectMcp::default(),
             onboarded: false,
             welcome_step: 0,
@@ -782,6 +806,12 @@ impl Default for Settings {
 }
 
 pub const DEFAULT_PALETTE_HOTKEY: &str = "Ctrl+Space";
+
+/// Old defaults, each with the shortcuts version that replaced it, moved
+/// once when still unchanged: Ctrl+Space is VS Code's suggestions and
+/// Ctrl+Alt+Space the Google app's.
+const OLD_DEFAULT_KEYS: &[(u32, &str, &str)] = &[];
+const SHORTCUTS_VERSION: u32 = 2;
 /// Screens in the first-run welcome (Welcome, Your AI, Connect, Tools, Extras).
 pub const WELCOME_STEP_COUNT: u32 = 5;
 
@@ -845,6 +875,25 @@ impl Settings {
         if self.onboarded && self.codes.is_none() {
             self.codes = Some(true);
         }
+        // The older direct MCP list moves into the servers list, unconfirmed,
+        // so nothing it names runs before the user looked at it again.
+        for old in std::mem::take(&mut self.direct_mcp.servers) {
+            if self
+                .direct_servers
+                .iter()
+                .any(|s| s.command == old.command && s.args == old.args)
+            {
+                continue;
+            }
+            self.direct_servers.push(DirectServer {
+                id: old.id,
+                app: old.name.trim().to_lowercase(),
+                kind: "stdio".into(),
+                command: old.command,
+                args: old.args,
+                ..DirectServer::default()
+            });
+        }
         self.master_volume = self.master_volume.clamp(0.0, 1.0);
         for v in self.cue_volumes.values_mut() {
             *v = v.clamp(0.0, 1.0);
@@ -879,6 +928,24 @@ impl Settings {
         }
         // Trim; keep a leading `-` (Off) so the combo stays saved.
         self.palette_hotkey = sanitize_shortcut(&self.palette_hotkey);
+        // Old defaults nobody changed move to the new ones, once; keys you
+        // picked yourself stay.
+        if self.shortcuts_version < SHORTCUTS_VERSION {
+            let version = self.shortcuts_version;
+            for (_, action, old) in OLD_DEFAULT_KEYS.iter().filter(|(v, ..)| version < *v) {
+                if *action == "ask" {
+                    if self.palette_hotkey == *old {
+                        self.palette_hotkey = DEFAULT_PALETTE_HOTKEY.into();
+                    }
+                } else if let Some(keys) = self.shortcuts.get_mut(*action)
+                    && keys == old
+                    && let Some((_, new)) = SHORTCUTS.iter().find(|(a, _)| a == action)
+                {
+                    *keys = (*new).into();
+                }
+            }
+            self.shortcuts_version = SHORTCUTS_VERSION;
+        }
         for keys in self.shortcuts.values_mut() {
             *keys = sanitize_shortcut(keys);
         }
@@ -902,6 +969,10 @@ impl Settings {
         }
         if self.voice.voice.trim().is_empty() {
             self.voice.voice = VoiceSettings::default().voice;
+        }
+        // Empty fixes: seed the name list once. An edited list is left alone.
+        if self.voice.fixes.trim().is_empty() {
+            self.voice.fixes = DEFAULT_VOICE_FIXES.into();
         }
         if self.welcome_step >= WELCOME_STEP_COUNT {
             self.welcome_step = WELCOME_STEP_COUNT.saturating_sub(1);
@@ -932,13 +1003,6 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn redesign_is_off_by_default_and_old_files_still_load() {
-        assert!(!Settings::default().redesign.enabled);
-        let old: Settings = serde_json::from_str("{\"muted\":true}").unwrap();
-        assert!(!old.redesign.enabled);
-    }
-
     use super::*;
 
     #[test]
@@ -994,7 +1058,7 @@ mod tests {
         let mut s = Settings::default();
         s.ai.order = vec!["local".into(), "bogus".into(), "local".into()];
         s.ai.semif.mode = "weird".into();
-        s.palette_hotkey = " Ctrl+Space ".into();
+        s.palette_hotkey = " Ctrl+K ".into();
         let s = s.sanitized();
         assert_eq!(
             s.ai.order,
@@ -1005,12 +1069,42 @@ mod tests {
                 "claude_code",
                 "codex",
                 "anthropic",
-                "openrouter"
+                "openrouter",
+                "openai",
+                "xai"
             ]
         );
         assert_eq!(s.ai.coding_agent, "auto");
         assert_eq!(s.ai.semif.mode, "direct");
-        assert_eq!(s.palette_hotkey, "Ctrl+Space");
+        assert_eq!(s.palette_hotkey, "Ctrl+K");
+    }
+
+    #[test]
+    fn old_default_keys_move_once_and_own_keys_stay() {
+        let mut s = Settings {
+            palette_hotkey: "Ctrl+Space".into(),
+            shortcuts_version: 0,
+            ..Settings::default()
+        };
+        s.shortcuts
+            .insert("agents".into(), "Ctrl+Shift+Space".into());
+        s.shortcuts.insert("talk".into(), "Ctrl+Q".into());
+        let s = s.sanitized();
+        assert_eq!(s.palette_hotkey, DEFAULT_PALETTE_HOTKEY);
+        assert!(!s.shortcuts.contains_key("agents"));
+        assert_eq!(s.shortcuts["talk"], "Ctrl+Q");
+        assert!(!s.shortcuts.contains_key("git"));
+        // Picked again after the move: stays.
+        let mut again = s.clone();
+        again.palette_hotkey = "Ctrl+Space".into();
+        assert_eq!(again.sanitized().palette_hotkey, "Ctrl+Space");
+    }
+
+    #[test]
+    fn a_file_from_before_reads_as_version_0() {
+        let s: Settings = serde_json::from_str(r#"{"paletteHotkey":"Ctrl+Space"}"#).unwrap();
+        assert_eq!(s.shortcuts_version, 0);
+        assert_eq!(s.sanitized().palette_hotkey, DEFAULT_PALETTE_HOTKEY);
     }
 
     #[test]
@@ -1162,13 +1256,9 @@ mod tests {
         assert!(!legacy.ai.background_ranking);
 
         let configured: Settings = serde_json::from_str(
-            r#"{
-            "voice":{"wakeWord":true,"speakAnswers":true},
-            "semanticSearch":{"enabled":true},
-            "notifications":{"enabled":true},
-            "ai":{"backgroundRanking":true},
-            "sensors":{"claude_code":true}
-        }"#,
+            r#"{"voice":{"wakeWord":true,"speakAnswers":true},"semanticSearch":{"enabled":true},
+                "notifications":{"enabled":true},"ai":{"backgroundRanking":true},
+                "sensors":{"claude_code":true}}"#,
         )
         .unwrap();
         assert!(configured.voice.wake_word);
@@ -1177,6 +1267,27 @@ mod tests {
         assert!(configured.notifications.enabled);
         assert!(configured.ai.background_ranking);
         assert!(configured.sensor_enabled("claude_code"));
+    }
+
+    #[test]
+    fn old_direct_mcp_moves_to_servers_unconfirmed() {
+        let mut s = Settings::default();
+        s.direct_mcp.servers.push(DirectMcpServer {
+            id: "a".into(),
+            name: "GitHub".into(),
+            command: "npx".into(),
+            args: vec!["-y".into(), "gh-mcp".into()],
+        });
+        let s = s.sanitized();
+        assert!(s.direct_mcp.servers.is_empty());
+        assert_eq!(s.direct_servers.len(), 1);
+        let d = &s.direct_servers[0];
+        assert_eq!(
+            (d.app.as_str(), d.kind.as_str(), d.confirmed),
+            ("github", "stdio", false)
+        );
+        // Sanitizing again does not add it twice.
+        assert_eq!(s.sanitized().direct_servers.len(), 1);
     }
 
     #[test]

@@ -25,6 +25,8 @@ use crate::composio_api as api;
 use crate::state::{AppState, lock};
 
 pub const TOOL_EVENT: &str = "ai://tool";
+/// A first status line from the question alone, before any tool runs.
+pub const ACK_EVENT: &str = "ai://ack";
 /// The tool the local model calls when a request is beyond it.
 pub const HANDOFF_TOOL: &str = "continue_in_claude_code";
 /// Most Composio tools offered to the local model at once; small models do
@@ -287,6 +289,10 @@ fn collect_slugs(v: &Value, out: &mut Vec<String>) {
 /// meta tool that runs other tools is judged by the tools it would run,
 /// and refused when it names none.
 pub fn blocked(name: &str, args: &Value) -> Option<String> {
+    // Built-in tools enforce their own approval rules; they are not Composio actions.
+    if crate::ask_tools::is_own(name) {
+        return None;
+    }
     let upper = name.to_ascii_uppercase();
     let runs_others = upper.contains("EXECUTE") && !upper.contains("BASH");
     if runs_others {
@@ -391,6 +397,8 @@ Never invent data you did not read with a tool.";
 struct ToolNote<'a> {
     id: &'a str,
     name: &'a str,
+    /// Where an app tool answered from; none for Duskie's own tools.
+    source: Option<&'static str>,
     /// What the step does, in words ("Searching the web for flights").
     label: String,
 }
@@ -414,6 +422,13 @@ impl ToolRunner for Runner {
             ToolNote {
                 id: &self.chat_id,
                 name,
+                source: if crate::ask_tools::is_own(name) || name == HANDOFF_TOOL {
+                    None
+                } else if name.contains("__") {
+                    Some(duskie_core::connectors::Source::Direct.label())
+                } else {
+                    Some(duskie_core::connectors::Source::Composio.label())
+                },
                 label: crate::ask_tools::step_label(name, arguments),
             },
         );
@@ -439,6 +454,13 @@ impl ToolRunner for Runner {
             return "Error: app connections are managed in Duskie's Settings > Apps, not here."
                 .into();
         }
+        if let Some(out) = crate::direct::call(name, arguments).await {
+            log_call(&self.app, name, !out.starts_with("Error:"), &out);
+            return out;
+        }
+        if let Some(out) = crate::ask_tools::run(&self.app, &self.chat_id, name, arguments).await {
+            return out;
+        }
         if let Some(what) = blocked(name, arguments) {
             // A change in an app: prepared as a button, run on the user's tap.
             log_call(&self.app, name, true, "prepared for a tap");
@@ -446,9 +468,6 @@ impl ToolRunner for Runner {
                 return format!("Error: {what}; name the tool to run.");
             }
             return crate::act::offer_app_change(&self.app, &self.chat_id, name, arguments);
-        }
-        if let Some(out) = crate::ask_tools::run(&self.app, &self.chat_id, name, arguments).await {
-            return out;
         }
         let Some(client) = &self.client else {
             return format!("Error: there is no tool called {name}.");
@@ -583,6 +602,24 @@ impl AiProvider for LocalWithTools {
             Some(server) => connect(server, cancel).await?,
             None => (None, Vec::new()),
         };
+        // Direct connections first; a Composio twin of the same app is not offered.
+        let direct = if self.offline {
+            Vec::new()
+        } else {
+            crate::direct::tools(&self.app).await
+        };
+        let direct_apps = crate::direct::apps(&direct);
+        if !direct_apps.is_empty() {
+            crate::direct::tell_duplicates(&self.app, &direct_apps, &tools);
+        }
+        let tools: Vec<McpTool> = crate::direct::as_mcp(&direct)
+            .into_iter()
+            .chain(
+                tools
+                    .into_iter()
+                    .filter(|t| !crate::direct::shadowed(&t.name, &direct_apps)),
+            )
+            .collect();
         let question = req
             .messages
             .iter()
@@ -591,6 +628,12 @@ impl AiProvider for LocalWithTools {
             .map(|m| m.content.as_str())
             .unwrap_or_default();
         let started = std::time::Instant::now();
+        // Say at once what Duskie is about to do, before the model replies.
+        if let Some(label) = crate::ask_tools::first_step(question) {
+            let _ = self
+                .app
+                .emit(ACK_EVENT, json!({ "id": self.chat_id, "label": label }));
+        }
         let mut with_tools = req.clone();
         // Screen first: local vision describes then chat answers; cloud keeps
         // the image for native multimodal; OCR when vision is off or fails.
@@ -612,6 +655,7 @@ Be concise."
                         .into(),
                     messages: vec![Message::user("What is on this screen?")],
                     image: Some(png.clone()),
+                    more_images: Vec::new(),
                     think: false,
                 };
                 match vision.complete(&desc, json!({})).await {
@@ -631,6 +675,46 @@ Be concise."
             }
             // Cloud OpenAI-compat: leave image on the request for native vision.
         }
+        // A local text model cannot take pictures: describe the other
+        // attached images too, or say they were left out.
+        if self.inner.id() == "local" && !with_tools.more_images.is_empty() {
+            let more = std::mem::take(&mut with_tools.more_images);
+            let ai = lock(&self.app.state::<AppState>().settings)
+                .ai
+                .local
+                .clone();
+            let vision = ai.vision_model.trim();
+            for (i, png) in more.into_iter().enumerate() {
+                let seen = if vision.is_empty() || vision.eq_ignore_ascii_case("off") {
+                    None
+                } else {
+                    let desc = ChatRequest {
+                        system: "Describe this image for another assistant: readable text, \
+what it shows, anything that looks wrong. Be concise."
+                            .into(),
+                        messages: vec![Message::user("What is in this image?")],
+                        image: Some(png),
+                        ..Default::default()
+                    };
+                    OpenAiCompat::new(Some(ai.base_url.clone()), Some(ai.vision_model.clone()))
+                        .complete(&desc, json!({}))
+                        .await
+                        .ok()
+                        .filter(|t| !t.trim().is_empty())
+                };
+                with_tools.system.push_str(&match seen {
+                    Some(t) => format!(
+                        "\n\nAttached image {} (seen by a vision model):\n```\n{}\n```",
+                        i + 2,
+                        t.trim()
+                    ),
+                    None => format!(
+                        "\n\nAttached image {} could not be read: no vision model is set up.",
+                        i + 2
+                    ),
+                });
+            }
+        }
         // Embedding tool pick for local and cloud (by_words if embedder missing).
         let mut defs = crate::ask_tools::pick(&self.app, question, crate::ask_tools::defs()).await;
         if self.offline {
@@ -639,7 +723,7 @@ Be concise."
         // Small talk and writing get no tools at all.
         let chatty = defs.is_empty();
         if !chatty {
-            if client.is_some() {
+            if client.is_some() || !direct.is_empty() {
                 defs.extend(pick_tools(&tools, question));
             } else {
                 defs.push(handoff_tool());
@@ -823,6 +907,8 @@ pub fn from_claude_config(claude_json: &str) -> Option<(String, BTreeMap<String,
     })
 }
 
+/// A file with the chat so far, for Claude Code to pick up.
+
 pub const CHANGED_EVENT: &str = "composio://changed";
 const CONNECT_WAIT: Duration = Duration::from_secs(5 * 60);
 
@@ -993,7 +1079,7 @@ pub async fn apps(c: &ComposioSettings) -> Result<Vec<api::App>, String> {
             let listed = api::connected_from_list(&v);
             let inactive = api::inactive_from_list(&v);
             // Union description + active list. Keep what we already knew unless
-            // this list explicitly marks it inactive — a fresh connect can
+            // this list explicitly marks it inactive, a fresh connect can
             // disappear from the next poll for a second or two.
             connected.extend(listed);
             for s in previous {
@@ -1103,6 +1189,17 @@ pub async fn connect_app(app: &AppHandle, slug: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn built_in_run_is_not_a_composio_action() {
+        assert_eq!(blocked("run", &json!({ "command": "Get-Process" })), None);
+        assert!(blocked("GITHUB_RUN_WORKFLOW", &json!({})).is_some());
+        assert!(crate::ask_tools::is_safe("Get-Process"));
+        assert!(
+            crate::ask_tools::run_command(&json!({ "command": "Get-Process | Sort-Object CPU" }))
+                .contains("propose run_command")
+        );
+    }
 
     #[test]
     fn tells_reads_from_writes() {

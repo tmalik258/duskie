@@ -32,60 +32,36 @@ export function useAltHeld(): boolean {
 }
 
 /** Re-renders every `ms` so time-based labels (pause countdown) stay fresh. */
-export function useNow(ms: number, active = true): number {
+export function useNow(ms: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), ms);
     return () => clearInterval(id);
-  }, [ms, active]);
+  }, [ms]);
   return now;
 }
 
-/**
- * Windows Do Not Disturb state. Optional `autoEnable` turns it on once when
- * the OS reports off (welcome Extras); Settings leaves that false.
- */
-export function useDnd(opts?: { onError?: (e: string) => void; autoEnable?: boolean }): {
+/** Windows Do Not Disturb state, with a setter that reads it back. */
+export function useDnd(opts?: { onError?: (e: string) => void }): {
   on: boolean;
   busy: boolean;
   set: (want: boolean) => void;
 } {
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
-  const autoEnable = opts?.autoEnable ?? false;
   const onErrorRef = useRef(opts?.onError);
   onErrorRef.current = opts?.onError;
-  const autoDone = useRef(false);
   const busyRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
     void api.dndGet().then((now) => {
-      if (cancelled) return;
-      if (autoEnable && !autoDone.current && now !== true) {
-        autoDone.current = true;
-        setBusy(true);
-        setOn(true);
-        void api
-          .dndSet(true)
-          .catch((e) => onErrorRef.current?.(String(e)))
-          .then(() => api.dndGet())
-          .then((after) => {
-            if (!cancelled) setOn(after ?? true);
-          })
-          .finally(() => {
-            if (!cancelled) setBusy(false);
-          });
-        return;
-      }
-      setOn(now ?? false);
+      if (!cancelled) setOn(now ?? false);
     });
     return () => {
       cancelled = true;
     };
-  }, [autoEnable]);
+  }, []);
 
   const set = useCallback((want: boolean) => {
     if (busyRef.current) return;
@@ -108,7 +84,7 @@ export function useDnd(opts?: { onError?: (e: string) => void; autoEnable?: bool
 
 /** Within this of an edge counts as at it (sub-pixel scroll positions). */
 const EDGE_SLACK = 2;
-/** Only fade when more than this is cut off — matches --fade-bottom in CSS. */
+/** Only fade when more than this is cut off, matches --fade-bottom in CSS. */
 const FADE_BAND = 20;
 
 /**
@@ -127,7 +103,7 @@ export function useScrollEdge(): (el: HTMLElement | null) => void {
     const measure = () => {
       const top = el.scrollTop > EDGE_SLACK;
       // Need more than the fade band cut off, or a settled short panel keeps a
-      // black wash over the last lines (welcome Extras after the footer mounts).
+      // black wash over the last lines.
       const below = el.scrollHeight - el.scrollTop - el.clientHeight;
       const bottom = below > FADE_BAND;
       el.toggleAttribute("data-fade-top", top);
@@ -189,5 +165,36 @@ export function useSystemLook(): { solid: boolean; simple: boolean } {
     const id = setInterval(check, 60_000);
     return () => clearInterval(id);
   }, []);
-  return look;
+  const reduced = useMedia("(prefers-reduced-transparency: reduce)");
+  return reduced && !look.solid ? { ...look, solid: true } : look;
+}
+
+/** Whether a media query matches, kept up to date. */
+function useMedia(query: string): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const m = window.matchMedia(query);
+    setOn(m.matches);
+    const change = () => setOn(m.matches);
+    m.addEventListener("change", change);
+    return () => m.removeEventListener("change", change);
+  }, [query]);
+  return on;
+}
+
+/** Copies text; `copied` stays true for 1.5 s. Refused clipboard access is ignored. */
+export function useCopy(text: string): { copied: boolean; copy: () => void } {
+  const [copied, setCopied] = useState(false);
+  const copy = () =>
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      })
+      .catch(() => {
+        // Clipboard access can be refused; the text is selectable anyway.
+      });
+  return { copied, copy };
 }
