@@ -60,9 +60,7 @@ export function Chat({ turns }: { turns: Turn[] }) {
                 No answer came back. Ask again, or try another model.
               </p>
             )}
-            {!t.streaming && isLast && t.provider && blank(t) && !t.error && (
-              <TryAnother from={t.provider} />
-            )}
+            {!t.streaming && isLast && t.provider && blank(t) && !t.error && <TryAnother from={t.provider} />}
             {!t.streaming && !blank(t) && splitOptions(t.content).stats.length > 0 && (
               <div className="ak-stats">
                 {splitOptions(t.content).stats.map((st) => (

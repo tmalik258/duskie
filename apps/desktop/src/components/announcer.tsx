@@ -65,7 +65,6 @@ export function Announcer({ registryId }: { registryId?: IslandStateId | null })
     if (chunk) setLine(plain(chunk));
   }, [last, turns]);
 
-
   return (
     <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
       {line}

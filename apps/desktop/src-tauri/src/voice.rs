@@ -89,6 +89,7 @@ struct Key {
     /// The microphone opens only once onboarding is done; until then
     /// Duskie speaks the welcome but never listens.
     listen: bool,
+    speak: bool,
     /// What was learned from your voice (JSON), if you taught it.
     profile: Option<String>,
 }
@@ -265,22 +266,24 @@ pub fn refresh(app: &AppHandle) {
     duskie_voice::text::set_name(&name);
     duskie_voice::text::set_name_aliases(&name_aliases_from_fixes(&settings.fixes));
     let v = voice(app);
-    // Warm runtime when voice models are in (push-to-talk). Speak-answers
-    // alone without those models uses the short-lived greeter in `say`.
-    let listen = models::all_installed(&v.models);
-    let speak = settings.speak_answers && models::VOICE.installed(&v.models);
-    let wanted = settings.enabled && !paused && listen;
-    if !wanted {
-        // Taken out first: dropping it joins the listener thread, which may
-        // be waiting for this lock.
+    if paused {
+        v.pushed.store(false, Ordering::SeqCst);
+    }
+    let listen = onboarded
+        && settings.enabled
+        && (settings.wake_word || v.pushed.load(Ordering::SeqCst))
+        && models::all_installed(&v.models);
+    let speak = (settings.speak_answers || settings.speak_suggestions)
+        && models::VOICE.installed(&v.models);
+    if paused || (!listen && !speak) {
         let old = lock(&v.runtime).take();
         if old.is_some() {
-            drop(old);
-            log::info!("voice off");
+            std::thread::spawn(move || drop(old));
         }
-        if !speak {
-            if let Some(greeter) = lock(&v.greeter).take() {
-                drop(greeter);
+        if !speak || paused {
+            let old = lock(&v.greeter).take();
+            if old.is_some() {
+                std::thread::spawn(move || drop(old));
             }
         }
         emit_state(app);
@@ -292,7 +295,8 @@ pub fn refresh(app: &AppHandle) {
         voice: settings.voice.clone(),
         speed: settings.speed,
         name: name.clone(),
-        listen: onboarded && listen,
+        listen,
+        speak,
         profile: crate::voice_enroll::profile(&v.models, &name, settings.only_me)
             .map(|p| p.to_json()),
     };
@@ -301,6 +305,28 @@ pub fn refresh(app: &AppHandle) {
     }
     if v.starting.swap(true, Ordering::SeqCst) {
         return;
+    }
+    // A push-to-talk turn has finished. Release the mic while keeping the
+    // existing speaker, which may already be starting the answer.
+    if !listen {
+        let removed = {
+            let mut runtime = lock(&v.runtime);
+            runtime.as_mut().and_then(|r| {
+                let mut existing = r.key.clone();
+                existing.listen = false;
+                if existing != key {
+                    return None;
+                }
+                r.key.listen = false;
+                r.listener.take()
+            })
+        };
+        if let Some(listener) = removed {
+            std::thread::spawn(move || drop(listener));
+            v.starting.store(false, Ordering::SeqCst);
+            emit_state(app);
+            return;
+        }
     }
     let app = app.clone();
     // Only the voice or speed changed: swap the speaker and keep the
@@ -312,7 +338,7 @@ pub fn refresh(app: &AppHandle) {
             && r.key.name == key.name
             && r.key.profile == key.profile
     });
-    if same_ears {
+    if same_ears && key.speak {
         std::thread::spawn(move || {
             let v = voice(&app);
             match Speaker::start_with_events(
@@ -353,7 +379,15 @@ pub fn refresh(app: &AppHandle) {
         }
         let runtime = build(&app, key, &settings);
         let v = voice(&app);
-        *lock(&v.runtime) = Some(runtime);
+        {
+            let mut current = lock(&v.runtime);
+            *current = Some(runtime);
+            if v.pushed.load(Ordering::SeqCst)
+                && let Some(listener) = current.as_ref().and_then(|r| r.listener.as_ref())
+            {
+                listener.send(Control::ListenNow);
+            }
+        }
         v.starting.store(false, Ordering::SeqCst);
         emit_state(&app);
         // Settings may have changed while loading.
@@ -698,17 +732,21 @@ pub fn welcome_greet(app: &AppHandle) {
 fn build(app: &AppHandle, key: Key, settings: &VoiceSettings) -> Runtime {
     let v = voice(app);
     let mut errors = Vec::new();
-    let speaker = match Speaker::start_with_events(
-        &v.models,
-        &settings.voice,
-        settings.speed,
-        Some(speech_events(app)),
-    ) {
-        Ok(s) => Some(s),
-        Err(e) => {
-            errors.push(format!("Speech: {e}"));
-            None
+    let speaker = if key.speak {
+        match Speaker::start_with_events(
+            &v.models,
+            &settings.voice,
+            settings.speed,
+            Some(speech_events(app)),
+        ) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                errors.push(format!("Speech: {e}"));
+                None
+            }
         }
+    } else {
+        None
     };
     let handle = app.clone();
     let listener = if !key.listen {
@@ -886,6 +924,10 @@ fn on_heard(app: &AppHandle, heard: Heard) {
             *lock(&WORDS_FROM) = ended;
             emit_heard(app, text, true);
             v.opened_by_voice.store(false, Ordering::SeqCst);
+            if pushed {
+                let app = app.clone();
+                std::thread::spawn(move || refresh(&app));
+            }
         }
         Heard::Error(err) => {
             *lock(&v.last_error) = Some(err);
@@ -942,13 +984,28 @@ fn emit_pause(app: &AppHandle, text: String) {
 
 /// Push to talk from Ask mode: listen now, no wake word needed.
 pub fn listen(app: &AppHandle) -> Result<(), String> {
+    {
+        let state = app.state::<AppState>();
+        let settings = lock(&state.settings);
+        if !settings.voice.enabled || settings.pause.is_active(Utc::now()) || !settings.onboarded {
+            return Err("Voice is unavailable. Check Settings > Voice.".into());
+        }
+    }
     let v = voice(app);
-    let runtime = lock(&v.runtime);
-    let Some(listener) = runtime.as_ref().and_then(|r| r.listener.as_ref()) else {
-        return Err("Voice is not ready. Check the speech models in Settings > Voice.".into());
-    };
+    if let Some(listener) = lock(&v.runtime).as_ref().and_then(|r| r.listener.as_ref()) {
+        v.pushed.store(true, Ordering::SeqCst);
+        listener.send(Control::ListenNow);
+        return Ok(());
+    }
+    seed_from_bundle(app);
+    if !models::all_installed(&v.models) {
+        download(app)?;
+        return Err(
+            "Voice models are being prepared. Use the microphone again when they’re ready.".into(),
+        );
+    }
     v.pushed.store(true, Ordering::SeqCst);
-    listener.send(Control::ListenNow);
+    refresh(app);
     Ok(())
 }
 
@@ -960,6 +1017,8 @@ pub fn stop(app: &AppHandle) {
         l.send(Control::Cancel);
     }
     stop_speaking(app);
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || refresh(&handle));
     if mascot::current(app) == duskie_core::MascotState::Listening {
         mascot::dispatch(app, MascotEvent::Cancelled);
     }

@@ -72,11 +72,7 @@ export function useIslandWork(c: IslandStore) {
       return;
     const timer = setTimeout(() => {
       const current = useActivities.getState();
-      if (
-        [...current.activities, ...current.local].some(ownsWorking) ||
-        useDuskie.getState().chatId
-      )
-        return;
+      if ([...current.activities, ...current.local].some(ownsWorking) || useDuskie.getState().chatId) return;
       useDuskie.setState((s) => (s.mascot === "working" ? { mascot: "idle", running: null } : {}));
       void api.activityReconcile().catch(() => {});
     }, 1000);

@@ -65,9 +65,7 @@ export const GROUPS: { label: string; items: { id: SettingsTab; label: string; i
   },
   {
     label: "Connections",
-    items: [
-      { id: "connections", label: "Apps", icon: "plug", blurb: "Accounts Duskie can read from and act in." },
-    ],
+    items: [{ id: "connections", label: "Apps", icon: "plug", blurb: "Accounts Duskie can read from and act in." }],
   },
   {
     label: "System",

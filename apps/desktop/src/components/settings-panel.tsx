@@ -130,9 +130,7 @@ export function SettingsPanel() {
         {(searching || tab === "ai" || tab === "voice") && (
           <AiTab onError={report} part={searching ? undefined : tab === "voice" ? "voice" : "models"} />
         )}
-        {show("connections") && (
-          <ConnectionsTab onError={report} />
-        )}
+        {show("connections") && <ConnectionsTab onError={report} />}
         {show("privacy") && <PrivacyTab onError={report} />}
         {show("memory") && <MemoryTab onError={report} />}
         {show("shortcuts") && <ShortcutsTab onError={report} />}

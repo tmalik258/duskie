@@ -5,15 +5,11 @@
 import { api } from "@/lib/bridge";
 import { useDuskie } from "@/lib/store";
 import { Ic } from "../icon";
-import { Tip } from "../tip";
-import { qbClass } from "./qb-class";
 import { CardChips, CardHead, CardNote } from "../island-card";
+import { Tip } from "../tip";
 import { FocusShiftPauseButton } from "./later-list";
-import {
-  SettingsShiftHistoryButton,
-  UpdateButton,
-  useShiftHeld,
-} from "./settings-shift-history-button";
+import { qbClass } from "./qb-class";
+import { SettingsShiftHistoryButton, UpdateButton, useShiftHeld } from "./settings-shift-history-button";
 
 export function QuickActions({
   paused,

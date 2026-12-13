@@ -23,8 +23,8 @@ pub fn voice_cancel_download(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn voice_listen(app: AppHandle) -> CmdResult<()> {
-    crate::voice::listen(&app)
+pub async fn voice_listen(app: AppHandle) -> CmdResult<()> {
+    off_ui(move || crate::voice::listen(&app)).await?
 }
 
 #[tauri::command]

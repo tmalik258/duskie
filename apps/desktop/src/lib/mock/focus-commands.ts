@@ -1,3 +1,4 @@
+import { desktopCommands } from "./desktop-commands";
 // Mock voice enrollment, learned, focus and freeze commands.
 
 import { appCommands } from "./app-commands";
@@ -158,6 +159,7 @@ const freezeCommands: Record<string, (args: Record<string, unknown>) => unknown>
 
 export const commands: Commands = Object.assign(registry, {
   ...appCommands,
+  ...desktopCommands,
   ...libraryCommands,
   ...serverCommands,
   ...mailCommands,
@@ -169,7 +171,7 @@ export const commands: Commands = Object.assign(registry, {
   ...freezeCommands,
   voice_enroll_open: () => undefined,
   island_dialog: () => undefined,
-  save_attachment: (a: Record<string, unknown>) => '/mock/attachments/' + String(a.name),
+  save_attachment: (a: Record<string, unknown>) => "/mock/attachments/" + String(a.name),
   check_kit: () => null,
   play_sfx: () => undefined,
   gpu_memory: () => null,

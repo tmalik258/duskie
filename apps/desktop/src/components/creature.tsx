@@ -64,7 +64,9 @@ export function Creature(props: {
   useEffect(() => setSupported(creatureSupported()), []);
   useEffect(() => {
     const unsubscribe = onCreatureLost(() => setSupported(false));
-    return () => { unsubscribe(); };
+    return () => {
+      unsubscribe();
+    };
   }, []);
   // A GPU still waking up reads as software rendering; try again before settling on the still.
   const [look, setLook] = useState(0);

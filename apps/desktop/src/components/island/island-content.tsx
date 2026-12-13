@@ -22,7 +22,8 @@ import type { IslandWork } from "./use-island-work";
 
 /** What the open island shows: Ask, the voice warm-up, or an expanded card. */
 export function IslandContent(c: IslandStore & IslandWork & IslandHover & IslandFace & IslandShape) {
-  const { askPanel,
+  const {
+    askPanel,
     asking,
     contentRef,
     layout,
@@ -70,11 +71,7 @@ export function IslandContent(c: IslandStore & IslandWork & IslandHover & Island
                   paddingRight: EXPANDED.pad,
                 }
           }
-          initial={
-            reduced
-              ? { opacity: 0 }
-                : { opacity: 0, y: 4 }
-          }
+          initial={reduced ? { opacity: 0 } : { opacity: 0, y: 4 }}
           animate={{ opacity: 1, filter: "blur(0px)", y: 0, scale: 1 }}
           exit={{
             opacity: 0,
@@ -82,11 +79,7 @@ export function IslandContent(c: IslandStore & IslandWork & IslandHover & Island
             y: reduced ? 0 : -3,
             transition: { duration: 0.1 },
           }}
-          transition={
-            reduced
-              ? { duration: 0 }
-                : { duration: 0.18, ease: [0.23, 1, 0.32, 1] }
-          }
+          transition={reduced ? { duration: 0 } : { duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
         >
           {view === "settings" ? <IslandSettings /> : view === "welcome" ? <IslandWelcome /> : <AskPanel />}
         </motion.div>

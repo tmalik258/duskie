@@ -39,7 +39,7 @@ export function ConnectionsTab({ onError }: { onError: (e: string) => void }) {
       >
         <BrowserCard />
       </Section>
-      {(
+      {
         <Section
           title="Code editor"
           hint="Buttons say its name, like Open in Cursor."
@@ -47,7 +47,7 @@ export function ConnectionsTab({ onError }: { onError: (e: string) => void }) {
         >
           <EditorPicker onError={onError} />
         </Section>
-      )}
+      }
     </>
   );
 }

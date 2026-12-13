@@ -26,12 +26,7 @@ function play(sound: SynthSound) {
 /** Plays a panel's sound as it opens, and as the last one closes. */
 export function usePanelSounds() {
   const view = useDuskie((s) => s.ask?.view ?? null);
-  const panel: Panel | null =
-    view === null || view === "welcome"
-      ? null
-      : view === "settings"
-        ? "settings"
-        : "ask";
+  const panel: Panel | null = view === null || view === "welcome" ? null : view === "settings" ? "settings" : "ask";
   const last = useRef<Panel | null>(null);
   useEffect(() => {
     const before = last.current;

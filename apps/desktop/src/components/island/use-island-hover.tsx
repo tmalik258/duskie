@@ -44,11 +44,7 @@ export function useIslandHover(c: IslandStore & IslandWork) {
   // just flash on the way.
   const guideOnHover = !!waiting && !waiting.background;
   // Pending actions take priority over resuming onboarding on hover.
-  const needsAttention =
-    !!suggestion ||
-    updateProgress !== null ||
-    mascot === "error" ||
-    skillWorking !== null;
+  const needsAttention = !!suggestion || updateProgress !== null || mascot === "error" || skillWorking !== null;
   const hovered = intent && !quiet && (settings.onboarded || guideOnHover || needsAttention);
   const resumeWelcome =
     intent &&

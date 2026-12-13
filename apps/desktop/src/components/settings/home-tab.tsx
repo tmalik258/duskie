@@ -9,12 +9,7 @@ import { updateSettings, useDuskie } from "@/lib/store";
 import type { AppInfo } from "@/lib/types";
 import { SetupChecklist } from "../setup-checklist";
 import { AboutSection } from "./home-tab/about-section";
-import {
-  DaySummaryToggle,
-  END_OF_DAY,
-  type HomePart,
-  LeftElsewhere,
-} from "./home-tab/day-summary-skill";
+import { DaySummaryToggle, END_OF_DAY, type HomePart, LeftElsewhere } from "./home-tab/day-summary-skill";
 import { NotificationInbox, UpdateRow } from "./home-tab/notification-inbox";
 import { SoundSection } from "./home-tab/sound-section";
 import { Backup, RecentActions, TimeToday } from "./home-tab/time-today";

@@ -78,7 +78,10 @@ export function useAskPanel() {
   const asking = q.length > 0 && !slash && s.clips === null && !inHistory;
   const shownClips = s.clips?.filter((c) => !clipFilter || c.text.toLowerCase().includes(clipFilter)) ?? [];
   const history = historyRows(s.chats, s.historyKind, inHistory ? q : "", (id) => {
-    void api.chatDelete(id).then(() => api.chatsList().then(s.setChats)).catch((error: unknown) => s.setAskError(String(error)));
+    void api
+      .chatDelete(id)
+      .then(() => api.chatsList().then(s.setChats))
+      .catch((error: unknown) => s.setAskError(String(error)));
   });
   const clearChats = () => {
     void Promise.all(s.chats.map((c) => api.chatDelete(c.id)))

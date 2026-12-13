@@ -48,11 +48,7 @@ export function PanelTabs({
   onPick: (tab: PanelTab) => void;
   alt?: boolean;
 }) {
-  const words = (
-    [
-      ["ask", "Ask", "spark"],
-    ] as const
-  );
+  const words = [["ask", "Ask", "spark"]] as const;
   return (
     <div className="ak-tabs" role="tablist">
       {words.map(([id, label, icon]) => (

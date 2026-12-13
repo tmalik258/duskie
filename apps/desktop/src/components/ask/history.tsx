@@ -33,22 +33,20 @@ export function historyRows(
     return ms >= start ? "Today" : ms >= start - 86_400_000 ? "Yesterday" : d.toLocaleDateString();
   };
   const all: (HistoryRow & { at: number })[] = [];
-  {
-    for (const c of kind === "live" ? chats.filter((c) => c.live) : chats) {
-      const at = Date.parse(c.updated) || 0;
-      all.push({
-        id: `chat:${c.id}`,
-        group: day(at),
-        title: c.title,
-        meta: ago(c.updated),
-        at,
-        open: () => {
-          setTab("ask");
-          void openChat(c.id);
-        },
-        remove: () => removeChat(c.id),
-      });
-    }
+  for (const c of kind === "live" ? chats.filter((c) => c.live) : chats) {
+    const at = Date.parse(c.updated) || 0;
+    all.push({
+      id: `chat:${c.id}`,
+      group: day(at),
+      title: c.title,
+      meta: ago(c.updated),
+      at,
+      open: () => {
+        setTab("ask");
+        void openChat(c.id);
+      },
+      remove: () => removeChat(c.id),
+    });
   }
   return all
     .filter((r) => !q || r.title.toLowerCase().includes(q))

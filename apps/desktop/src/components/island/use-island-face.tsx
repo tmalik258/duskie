@@ -92,11 +92,7 @@ export function useIslandFace(c: IslandStore & IslandWork & IslandHover) {
   }, [asking, view, turnsLen, chatId, askTab]);
 
   const showGuide =
-    !!waiting &&
-    !waiting.background &&
-    !suggestion &&
-    !updateProgress &&
-    (mascot === "idle" || mascot === "sleeping");
+    !!waiting && !waiting.background && !suggestion && !updateProgress && (mascot === "idle" || mascot === "sleeping");
   const pillWidth = voicePill
     ? voiceShellWidth(voicePill.text, voicePill.thinking, {
         status: !!(

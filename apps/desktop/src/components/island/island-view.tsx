@@ -82,11 +82,7 @@ export function IslandView(c: IslandStore & IslandWork & IslandHover & IslandFac
           <AnimatePresence initial={false}>
             {pillModel && <IslandPill key={`pill-${pillModel.kind}`} model={pillModel} onWidth={setPillMeasured} />}
             {!pillModel && !expanded && voicePill && (
-              <VoicePill
-                key="voice"
-                {...voicePill}
-                activity={displayedActivity}
-              />
+              <VoicePill key="voice" {...voicePill} activity={displayedActivity} />
             )}
             {!pillModel && !expanded && !bare && !voicePill && (
               <CompactTrailing
@@ -151,8 +147,7 @@ export function IslandView(c: IslandStore & IslandWork & IslandHover & IslandFac
             />
           </span>
         </motion.div>
-        <AnimatePresence initial={false}>
-        </AnimatePresence>
+        <AnimatePresence initial={false}></AnimatePresence>
       </div>
     </motion.div>
   );

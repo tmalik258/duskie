@@ -9,7 +9,6 @@ import { useCached } from "@/lib/cache";
 import { setAsk, setAskModel } from "@/lib/store";
 import type { SetupItem, SetupStatus } from "@/lib/types";
 
-
 /** First run without a model: apps, files and commands already work; pick
  * how questions get answered. */
 export function FirstRun() {
@@ -96,7 +95,7 @@ export function FirstRun() {
       <div className="grid gap-1.5">
         {options.map((o) => (
           <div key={o.id} className={`ak-opt ${o.recommended && !pcReady ? "rec" : ""}`}>
-              <span className="oi">{o.title.slice(0, 1)}</span>
+            <span className="oi">{o.title.slice(0, 1)}</span>
 
             <span className="min-w-0">
               <span className="ot">{o.title}</span>

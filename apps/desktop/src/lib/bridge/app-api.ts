@@ -5,25 +5,20 @@ import type {
   CapabilityInfo,
   ChatMessage,
   CloudId,
-
   FoundSkill,
   HitRect,
   Learned,
   LibrarySkill,
   LinkPreview,
   MascotState,
-
   ProviderStatus,
   RoutineItem,
   Settings,
   SkillInfo,
-
   StoredEvent,
   Suggestion,
   SuggestionRate,
-
   Timing,
-
   UpdateInfo,
   UpdateProgress,
 } from "../types";

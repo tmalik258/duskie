@@ -19,7 +19,7 @@ import type { IslandWork } from "./use-island-work";
 export type IslandShape = ReturnType<typeof useIslandShape>;
 
 export function useIslandShape(c: IslandStore & IslandWork & IslandHover & IslandFace) {
-  const { activityNow, askTab, asking,  } = c;
+  const { activityNow, askTab, asking } = c;
   const { bare, bump, busy, contentHeight, displayedActivity, donePill } = c;
   const { doneUndo, expanded, focusLeft, focusUntil, fullVoice, guiding, hearing, hovered, later } = c;
   const { live, liveActivities, mascot, meetingSoon, netShown, notifyFresh, online, paused, pillWidth } = c;
@@ -50,62 +50,62 @@ export function useIslandShape(c: IslandStore & IslandWork & IslandHover & Islan
               ? { kind: "error", label: shortError(lastError) }
               : donePill !== null
                 ? { kind: "done", label: donePill, ...(doneUndo ? { chip: "Undo", onChip: doneUndo } : {}) }
-                  : working !== null || voiceQuestion !== null
+                : working !== null || voiceQuestion !== null
+                  ? {
+                      kind: "working",
+                      label: displayedActivity
+                        ? activityLabel(displayedActivity, activityNow, { elapsed: false }).replace(/(\.\.\.|…)$/, "")
+                        : (voiceQuestion ?? working ?? "").replace(/(\.\.\.|…)$/, ""),
+                      // The edge ring fills with real progress; a known time
+                      // left turns the timer into a countdown.
+                      ...(() => {
+                        const p = displayedActivity ? downloadProgress(displayedActivity) : null;
+                        return {
+                          startedAt: p?.left == null ? displayedActivity?.startedAt : undefined,
+                          endsAt: p?.left == null ? undefined : activityNow + p.left * 1000,
+                          progress: p?.pct == null ? undefined : p.pct / 100,
+                        };
+                      })(),
+                    }
+                  : focusLeft !== null
                     ? {
-                        kind: "working",
-                        label: displayedActivity
-                          ? activityLabel(displayedActivity, activityNow, { elapsed: false }).replace(/(\.\.\.|…)$/, "")
-                          : (voiceQuestion ?? working ?? "").replace(/(\.\.\.|…)$/, ""),
-                        // The edge ring fills with real progress; a known time
-                        // left turns the timer into a countdown.
-                        ...(() => {
-                          const p = displayedActivity ? downloadProgress(displayedActivity) : null;
-                          return {
-                            startedAt: p?.left == null ? displayedActivity?.startedAt : undefined,
-                            endsAt: p?.left == null ? undefined : activityNow + p.left * 1000,
-                            progress: p?.pct == null ? undefined : p.pct / 100,
-                          };
-                        })(),
+                        kind: "focus",
+                        label: "Focus",
+                        dim: focusUntil ? `until ${clockTime(focusUntil)}` : undefined,
+                        left: focusLeft,
                       }
-                    : focusLeft !== null
+                    : meetingSoon && !paused
                       ? {
-                          kind: "focus",
-                          label: "Focus",
-                          dim: focusUntil ? `until ${clockTime(focusUntil)}` : undefined,
-                          left: focusLeft,
+                          kind: "notify",
+                          label: meetingSoon.title,
+                          dim: meetingSoon.mins < 1 ? "starting now" : `starts in ${meetingSoon.mins} minutes`,
+                          chip: meetingSoon.join ? "Join the call" : undefined,
+                          onChip: () => meetingSoon.join && void api.openReference("page", meetingSoon.join),
                         }
-                      : meetingSoon && !paused
+                      : later > 0 && !paused
                         ? {
-                            kind: "notify",
-                            label: meetingSoon.title,
-                            dim: meetingSoon.mins < 1 ? "starting now" : `starts in ${meetingSoon.mins} minutes`,
-                            chip: meetingSoon.join ? "Join the call" : undefined,
-                            onChip: () => meetingSoon.join && void api.openReference("page", meetingSoon.join),
+                            kind: "waiting",
+                            label: later === 1 ? "1 suggestion" : `${later} suggestions`,
+                            dim: "held while you were busy",
+                            count: later,
                           }
-                        : later > 0 && !paused
+                        : showPausedPill
                           ? {
-                              kind: "waiting",
-                              label: later === 1 ? "1 suggestion" : `${later} suggestions`,
-                              dim: "held while you were busy",
-                              count: later,
+                              kind: "paused",
+                              label: "Paused",
+                              dim: pauseDim(settings.pause),
+                              onCancel: () => void api.sensorsResume(),
                             }
-                          : showPausedPill
+                          : !online
                             ? {
-                                kind: "paused",
-                                label: "Paused",
-                                dim: pauseDim(settings.pause),
-                                onCancel: () => void api.sensorsResume(),
+                                kind: "offline",
+                                label: "Offline",
+                                dim: "catching up when back",
+                                onOpen: () => setNetOpen(true),
                               }
-                            : !online
-                              ? {
-                                  kind: "offline",
-                                  label: "Offline",
-                                  dim: "catching up when back",
-                                  onOpen: () => setNetOpen(true),
-                                }
-                              : mascot === "noticing"
-                                ? { kind: "noticing", label: "Taking a look" }
-                                : null
+                            : mascot === "noticing"
+                              ? { kind: "noticing", label: "Taking a look" }
+                              : null
         : null;
   const [pillMeasured, setPillMeasured] = useState(0);
 
@@ -139,11 +139,7 @@ export function useIslandShape(c: IslandStore & IslandWork & IslandHover & Islan
     unread: later,
     activitiesOpen: expanded && liveActivities.length > 0 && !suggestion && !glancePicked,
     mascot,
-    quietGlance:
-      expanded &&
-      !suggestion &&
-      liveActivities.length === 0 &&
-      (mascot === "idle" || mascot === "sleeping"),
+    quietGlance: expanded && !suggestion && liveActivities.length === 0 && (mascot === "idle" || mascot === "sleeping"),
   });
   const layout = shellGeom({
     id: registryId,
@@ -189,7 +185,7 @@ export function useIslandShape(c: IslandStore & IslandWork & IslandHover & Islan
       void api.islandSetHitRect(rect);
     }, 16);
     return () => clearTimeout(hitRectTimer.current);
-  }, [width, width, height, overlayHit]);
+  }, [width, height, overlayHit]);
 
   // A small squish when something gets the mascot's attention while compact.
   useEffect(() => {
