@@ -18,7 +18,7 @@ export interface WaitOptions {
 
 /** Updates the typed Ask draft. Survives panel close. */
 export function setAskFormText(text: string) {
-  useDuskie.setState((s) => ({ askForm: { ...s.askForm, text } }));
+  useDuskie.setState((s) => (s.askForm.text === text ? s : { askForm: { text, hits: null } }));
 }
 
 /** Updates the last search hit list in Ask. Survives panel close. */

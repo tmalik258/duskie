@@ -75,7 +75,6 @@ export function useAskPanel() {
   const q = (slash ? text.slice(1) : text).trim().toLowerCase();
   // While clipboard history is open, typing filters it instead of asking.
   const clipFilter = s.clips !== null ? q : "";
-  const asking = q.length > 0 && !slash && s.clips === null && !inHistory;
   const shownClips = s.clips?.filter((c) => !clipFilter || c.text.toLowerCase().includes(clipFilter)) ?? [];
   const history = historyRows(s.chats, s.historyKind, inHistory ? q : "", (id) => {
     void api
@@ -93,7 +92,8 @@ export function useAskPanel() {
   // the next question; commands show only before the first one.
   const inChat = turns.length > 0;
   const showClips = s.clips !== null && !inHistory;
-  const showHits = hits !== null && !asking && !showClips && !inHistory && !slash;
+  const showHits = hits !== null && !showClips && !inHistory && !slash;
+  const asking = q.length > 0 && !slash && !showClips && !inHistory && !showHits;
   const showChat = inChat && !showHits && !showClips && !inHistory && !slash && !(asking && !inChat);
 
   const open = (path: string, how?: OpenHow) =>
