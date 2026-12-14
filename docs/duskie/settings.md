@@ -30,15 +30,11 @@ What Duskie remembers about you, all editable: Settings > Memory.
 
 ## Skills and automations
 
-Switch skills On, Off or Auto, automations, Morning setup, and the skills library with Sync now: Settings > Skills.
+Switch skills On, Off or Auto, automations, Morning setup, and the skills library for Ask: Settings > Skills.
 
 ## Apps
 
 Composio, Gmail, IMAP, calendars, Fathom, MCP servers, the browser extension (Install next to each browser), Claude Code hooks and Codex (Add for me): Settings > Apps.
-
-## Code and Git
-
-Where your projects live, the code editor, and Git: Settings > Code and Git.
 
 ## Shortcuts
 

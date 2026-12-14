@@ -22,4 +22,4 @@ For "why is X not working, slow or not updating", Duskie checks first: diagnose 
 
 ## Voice and conversation
 
-Say "Duskie" and the question. The island shows the words as you speak, and the answer is read aloud. Talking over an answer stops it. After an answer Duskie keeps listening for a reply, so a conversation does not need the wake word each time. Speech recognition and the voice run on the PC; audio is never saved or sent.
+Press the microphone in Ask, or enable the wake word in Settings > Voice and say "Duskie." The island shows the words as you speak. Turn on Speak replies to hear answers aloud. When conversation is enabled for a spoken question, Duskie keeps listening briefly after the answer. Speech recognition and the voice run on the PC. Audio is never saved or sent.

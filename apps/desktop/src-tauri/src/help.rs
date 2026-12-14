@@ -24,7 +24,7 @@ const GUIDE: &[(&[&str], &str)] = &[
         &[
             "model", "claude", "codex", "ollama", "local", "ai", "brain", "api key",
         ],
-        "Which AI answers and which writes code: Settings > AI models.",
+        "Choose which AI answers in Ask: Settings > AI models.",
     ),
     (
         &[
@@ -39,7 +39,7 @@ const GUIDE: &[(&[&str], &str)] = &[
             "live",
             "caption",
         ],
-        "Voice: say Duskie to wake it. Teach it your voice, and keep voice answers in history: Settings > AI models > Voice.",
+        "Voice: use the microphone in Ask, or turn on the wake word in Settings > Voice. Teach Duskie your voice and choose whether to keep spoken answers in History there.",
     ),
     (
         &["memory", "remember", "forget", "knows"],
@@ -47,7 +47,7 @@ const GUIDE: &[(&[&str], &str)] = &[
     ),
     (
         &["skill", "automation", "library", "sync"],
-        "Skills, automations and the skills library with Sync now: Settings > Skills and automations.",
+        "Skills, automations, and the skills library: Settings > Skills.",
     ),
     (
         &[
@@ -68,8 +68,8 @@ const GUIDE: &[(&[&str], &str)] = &[
         "What takes space on this PC: Settings > Storage.",
     ),
     (
-        &["editor", "terminal", "code", "file"],
-        "Editor and terminal: open a project in Agents > Git, then Full screen; Ctrl P opens a file, Ctrl ` the terminal.",
+        &["search", "find", "file", "attachment"],
+        "Find apps and files: press Ctrl+Space to open Ask. For files, pages, and chats, type a query and choose Search my stuff. Use the paperclip to attach a file to a question.",
     ),
     (
         &["update", "version"],
@@ -196,7 +196,11 @@ mod tests {
 
     #[test]
     fn answers_from_the_docs() {
-        assert!(guide("What does Try mode do?").contains("throwaway copy"));
+        assert!(
+            search_docs("skills library pinned commit", 3)
+                .iter()
+                .any(|section| section.contains("pinned to a commit"))
+        );
         assert!(
             guide("how does conversation work without the wake word").contains("keeps listening")
         );

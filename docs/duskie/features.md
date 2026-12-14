@@ -84,12 +84,6 @@ open inside the island (tray, the island's Settings button, or "Open settings" i
 
 connect Composio in Settings > Apps, then Google Calendar or Outlook. A few minutes before a meeting the island offers Join call and Prep with AI; afterwards it offers to draft the follow-up from your Fathom notes (connect Fathom too). Suggestions wait quietly while you are in a meeting.
 
-## Morning brief
-
-
-## End of day
-
-
 ## Learns
 
 three Not nows in a row quiet a skill for a while; **Always do this** on a suggestion makes it automatic (see Settings > Skills > Automations). Low-priority suggestions are saved for later instead of popping up; a small number on the island shows how many.
@@ -104,7 +98,7 @@ connect Gmail (or any IMAP server under Advanced) in Settings > Apps, and mail t
 
 ## Skills library
 
-(Settings > Skills > Library): skills from Claude Code, Codex and Cursor in one place, written back to each tool you switch on, and readable by the local model. Add one from a GitHub link; it is pinned to a commit. Nothing in a skill runs when you add or sync it.
+(Settings > Skills > Library): review and import skills from Claude Code, Codex and Cursor into a library Ask can read. A skill added from a GitHub link is pinned to a commit. Adding a skill does not run its scripts.
 
 ## Apps over MCP
 
