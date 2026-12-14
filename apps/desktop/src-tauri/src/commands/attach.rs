@@ -20,7 +20,7 @@ pub async fn save_attachment(
         .path()
         .app_local_data_dir()
         .map_err(|e| e.to_string())?
-        .join("attachments");
+        .join("duskie-attachments");
     tauri::async_runtime::spawn_blocking(move || {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let path = dir.join(format!("{}-{}", ulid::Ulid::new(), clean(&name)));
