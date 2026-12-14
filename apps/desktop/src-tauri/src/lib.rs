@@ -397,7 +397,6 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     activity::start(app);
     pipeline::start(app);
     voice::refresh(app);
-    voice::start_echo_guard(app);
     // Features wait for island_ready so first paint is not blocked.
     // Sync OS startup entry: defaults to on, but enable() never ran unless
     // the toggle flipped.

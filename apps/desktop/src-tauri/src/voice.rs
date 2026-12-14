@@ -289,6 +289,7 @@ pub fn refresh(app: &AppHandle) {
         emit_state(app);
         return;
     }
+    start_echo_guard(app);
     let key = Key {
         wake_word: settings.wake_word,
         interrupt: settings.interrupt,
@@ -414,13 +415,17 @@ const ECHO_TAIL: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// Keeps the microphone deaf while Duskie's own voice plays, so a line
 /// like "just say Duskie" never wakes it, and while you teach it your
-/// voice. Runs for the whole process.
+/// voice. Starts on the first use of voice.
 /// Only changes are sent (and the current state to a newly built listener):
 /// a push to talk right after speaking unmutes and must stay unmuted.
-pub fn start_echo_guard(app: &AppHandle) {
+fn start_echo_guard(app: &AppHandle) {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let app = app.clone();
-    std::thread::Builder::new()
-        .name("sidekick-echo-guard".into())
+    if let Err(error) = std::thread::Builder::new()
+        .name("duskie-echo-guard".into())
         .spawn(move || {
             let mut quiet_since: Option<std::time::Instant> = None;
             // The listener told last, and what it was told.
@@ -477,10 +482,11 @@ pub fn start_echo_guard(app: &AppHandle) {
                 }
             }
         })
-        .expect("could not start the echo guard thread");
+    {
+        STARTED.store(false, Ordering::SeqCst);
+        log::warn!("could not start the echo guard thread: {error}");
+    }
 }
-
-/// True when the voice model is on disk and can speak the welcome line.
 
 /// Copies shipped voice models from the install/resources tree into app data
 /// when they are missing. Fast and offline; no network.
@@ -565,6 +571,7 @@ fn say_with(app: &AppHandle, text: &str, started: impl FnOnce(u64, u64)) -> bool
     if !models::VOICE.installed(&v.models) {
         return false;
     }
+    start_echo_guard(app);
     let settings = lock(&app.state::<AppState>().settings).voice.clone();
     let mut greeter = lock(&v.greeter);
     if greeter.is_none() {
@@ -1600,6 +1607,7 @@ pub fn test(app: &AppHandle) -> Result<(), String> {
         }
     }
     // Voice off and speaking off: a one-off speaker with the chosen voice.
+    start_echo_guard(app);
     let s = Speaker::start_with_events(
         &v.models,
         &wanted.voice,
