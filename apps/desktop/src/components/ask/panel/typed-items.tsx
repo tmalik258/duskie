@@ -86,12 +86,13 @@ export function typedItems({ text, q, instant, commands, chats, openFile, focusA
       run: () => {
         const query = text.trim();
         // Show the list at once; results fill in when the search returns.
-        setAskHits({ query, items: [], loading: true });
+        const pending = { query, items: [], loading: true };
+        setAskHits(pending);
         void api
           .search(query)
           .catch(() => [])
           .then((found) => {
-            if (useDuskie.getState().askForm.hits?.query === query) setAskHits({ query, items: found });
+            if (useDuskie.getState().askForm.hits === pending) setAskHits({ query, items: found });
           });
         focusAndSelectInput();
       },
