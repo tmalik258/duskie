@@ -88,21 +88,8 @@ export const MERGE_AT = "git-merge:";
 
 export const liveText = new Map<string, string>();
 
-let confirmedCodeFolders: string[] | null = null;
-
-let confirmedSavedProjects: string[] | null = null;
-
 export function confirmSettings(settings: Settings) {
-  const changed =
-    confirmedCodeFolders !== null && JSON.stringify(confirmedCodeFolders) !== JSON.stringify(settings.codeFolders);
-  const savedChanged =
-    confirmedSavedProjects !== null &&
-    JSON.stringify(confirmedSavedProjects) !== JSON.stringify(settings.savedProjects);
-  confirmedCodeFolders = [...settings.codeFolders];
-  confirmedSavedProjects = [...settings.savedProjects];
   useDuskie.setState({ settings });
-  if (changed || savedChanged) {
-  }
 }
 
 /** Two failures this close together make the mascot sad, not just "oops". */
