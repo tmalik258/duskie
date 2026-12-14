@@ -7,6 +7,7 @@ export function Results({
   query,
   items,
   loading,
+  failed,
   onBack,
   active,
   onHover,
@@ -15,6 +16,7 @@ export function Results({
   query: string;
   items: SearchHit[];
   loading: boolean;
+  failed?: boolean;
   onBack: () => void;
   active: number;
   onHover: (i: number) => void;
@@ -47,12 +49,21 @@ export function Results({
         </ul>
       </>
     );
+  if (failed)
+    return (
+      <>
+        {head}
+        <p role="alert" className="px-1.5 py-2 text-[13px]">
+          Search failed. Go back and try again.
+        </p>
+      </>
+    );
   if (items.length === 0)
     return (
       <>
         {head}
         <p className="px-1.5 py-2 text-[13px] text-[rgb(235_235_245/0.6)]">
-          Nothing found for &quot;{query}&quot;. Add folders under Settings &gt; Search to find your files.
+          Nothing found for &quot;{query}&quot;. Check your search folders in Settings.
         </p>
       </>
     );

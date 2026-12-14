@@ -273,7 +273,8 @@ pub fn refresh(app: &AppHandle) {
         && settings.enabled
         && (settings.wake_word || v.pushed.load(Ordering::SeqCst))
         && models::all_installed(&v.models);
-    let speak = (settings.speak_answers || settings.speak_suggestions)
+    let speak = settings.enabled
+        && (settings.speak_answers || settings.speak_suggestions)
         && models::VOICE.installed(&v.models);
     if paused || (!listen && !speak) {
         let old = lock(&v.runtime).take();

@@ -129,5 +129,3 @@ export function useShiftHeld(): boolean {
   }, []);
   return fromRust || fromPointer;
 }
-
-/** Ask by default; hold Shift to morph into Agents (one slot, animated icon). */

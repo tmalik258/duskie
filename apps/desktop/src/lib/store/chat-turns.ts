@@ -3,11 +3,17 @@
 import { api } from "../bridge";
 import { firstToday } from "../mood";
 import type { ActionResult, MascotState, Settings, Turn } from "../types";
+import { clearAskFiles } from "./ask-files";
 import { setMood, useDuskie } from "./duskie-state";
+import { liveIds } from "./waiting";
 
 export function cancelChat() {
   const { chatId } = useDuskie.getState();
-  if (chatId) void api.aiCancel(chatId);
+  if (chatId) {
+    liveIds.delete(chatId);
+    liveText.delete(chatId);
+    void api.aiCancel(chatId);
+  }
   void api.voiceStop();
 }
 
@@ -27,11 +33,13 @@ export function muteSuggestionCue(state: MascotState, previous: MascotState | nu
 /** Clears the Ask thread. Pass `cancel: false` to leave an in-flight answer
  * running unbound (Ctrl+N) so it can finish in the background. */
 export function newChat(opts?: { cancel?: boolean }) {
+  clearAskFiles();
   if (opts?.cancel !== false) cancelChat();
   const { ask, settings } = useDuskie.getState();
   useDuskie.setState({
     // A new chat starts from the setting; the old chat's choice stays with it.
     ask: ask && { ...ask, localOnly: settings.ai.localOnly },
+    closedLocalOnly: undefined,
     turns: [],
     chatId: null,
     chatPage: null,

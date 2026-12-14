@@ -8,6 +8,7 @@ import type { AskTab } from "@/lib/ask-tab";
 import { api } from "@/lib/bridge";
 import { useCached } from "@/lib/cache";
 import { sendChat, setAsk, setAskFormText, useDuskie } from "@/lib/store";
+import { pendingSaves } from "@/lib/store/done-pill";
 import type { ChatSummary, EditorList, InstantResults, ProviderStatus } from "@/lib/types";
 import type { HistoryKind } from "../history";
 import { INTENT_PENDING } from "./item";
@@ -74,6 +75,22 @@ export function useAskState(tab: AskTab) {
     };
   }, [text]);
   const [chats, setChats] = useState<ChatSummary[]>([]);
+  const chatId = useDuskie((s) => s.chatId);
+  useEffect(() => {
+    if (seq === undefined || (chatId && tab !== "history")) return;
+    let active = true;
+    void Promise.all(pendingSaves.values())
+      .then(() => api.chatsList())
+      .then((rows) => {
+        if (active) setChats(rows);
+      })
+      .catch((error: unknown) => {
+        if (active) setAskError(String(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, [seq, tab, chatId]);
   const inputRef = useRef<HTMLInputElement>(null);
   const [scrollMax, setScrollMax] = useState(ASK_SCROLL_CAP);
 
@@ -105,10 +122,6 @@ export function useAskState(tab: AskTab) {
     setOpenWhere(null);
     setAskError(null);
     void refreshProviders().catch(() => undefined);
-    void api
-      .chatsList()
-      .then(setChats)
-      .catch(() => setChats([]));
     // A shortcut can open Ask mode straight into a tool.
     const tool = useDuskie.getState().ask?.tool;
     if (tool) setAsk({ tool: null });

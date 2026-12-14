@@ -1,13 +1,18 @@
-// Mock voice, chats, projects and backup commands.
+// Mock voice, chats and backup commands.
 
-import { emit, previewFlag, settings } from "./handler";
-import { later, saveSettings } from "./mock-install-update";
+import { emit, previewFlag } from "./handler";
+import { later } from "./mock-install-update";
 import { chats, connected, soon, speechTimers, welcome } from "./other-apps";
 
 export const voiceCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
   chats_list: () =>
     [...chats.entries()]
-      .map(([id, c]) => ({ id, title: c.title, updated: c.updated }))
+      .map(([id, c]) => ({
+        id,
+        title: c.title,
+        updated: c.updated,
+        live: c.turns.some((t) => (t as { live?: boolean })?.live),
+      }))
       .sort((a, b) => b.updated.localeCompare(a.updated)),
   chat_get: (a) => chats.get(a.id as string)?.turns ?? [],
   chat_save: (a) => {
@@ -17,32 +22,14 @@ export const voiceCommands: Record<string, (args: Record<string, unknown>) => un
       turns: a.turns as unknown[],
     });
   },
+  chats_delete: (a) => {
+    for (const id of a.ids as string[]) chats.delete(id);
+  },
   chat_delete: (a) => {
     chats.delete(a.id as string);
   },
-  ai_handoff: () => "C:/Users/you/AppData/Local/Duskie/ai/handoff",
   backup_export: () => "C:/Users/you/Documents/Duskie backup.json",
   backup_import: () => "Restored settings and 2 skills",
-  project_pick_folder: () => {
-    if (previewFlag("foldercancel")) return null;
-    if (previewFlag("folderfail")) throw new Error("Could not save chosen folder");
-    const path = "C:\\Users\\you\\Documents\\Other project";
-    saveSettings({
-      ...settings.v,
-      codeFolders: [...new Set([...settings.v.codeFolders, path])],
-      savedProjects: [...new Set([...settings.v.savedProjects, path])],
-    });
-    return path;
-  },
-  projects_list: () => [
-    ...settings.v.savedProjects.map((path) => ({ name: path.split(/[\\/]/).at(-1) ?? path, path })),
-    ...(previewFlag("noprojects")
-      ? []
-      : [
-          { name: "sidekick", path: "C:/Users/you/code/sidekick" },
-          { name: "falconxoft-api", path: "C:/Users/you/code/falconxoft-api" },
-        ]),
-  ],
   editors_list: () => ({
     editors: [
       { id: "cursor", name: "Cursor", minutes: 840 },
@@ -77,7 +64,6 @@ export const voiceCommands: Record<string, (args: Record<string, unknown>) => un
     if (/\.(tsx?|jsx?|rs)$/i.test(path)) return { opened: false };
     return { opened: true };
   },
-  project_launch: () => "Opened sidekick in VS Code and a terminal",
   search_status: () => ({ items: 1240, embedded: 1240, embedError: null }),
   calendar_today: () => ({
     meetings: previewFlag("meeting")

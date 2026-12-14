@@ -390,7 +390,11 @@ impl Library {
                 origin: found.origin,
                 hash: found.hash.clone(),
                 has_scripts: found.has_scripts,
-                targets: TARGETS.iter().map(|t| (*t, true)).collect(),
+                targets: m
+                    .skills
+                    .get(&found.name)
+                    .map(|entry| entry.targets.clone())
+                    .unwrap_or_else(|| TARGETS.iter().map(|t| (*t, true)).collect()),
                 synced,
                 url: None,
                 commit: None,
@@ -572,6 +576,18 @@ mod tests {
             Some(("a".into(), "b c".into()))
         );
         assert!(!valid_name("../x"));
+    }
+
+    #[test]
+    fn updating_a_skill_keeps_it_disabled_in_ask() {
+        let source = tmp("disabled-source");
+        let lib = Library::new(tmp("disabled-library"));
+        skill(&source, "pdf", "Read PDFs.", false);
+        lib.import(&scan(&source, Origin::Claude)[0]).unwrap();
+        lib.set_target("pdf", Target::Local, false).unwrap();
+        skill(&source, "pdf", "Updated description.", false);
+        lib.import(&scan(&source, Origin::Claude)[0]).unwrap();
+        assert!(!lib.load().skills["pdf"].targets[&Target::Local]);
     }
 
     #[test]

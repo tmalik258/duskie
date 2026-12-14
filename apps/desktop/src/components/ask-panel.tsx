@@ -39,11 +39,11 @@ export function AskPanel() {
   const { ask, s, tab, hearing, streaming, keys } = m;
   const voiceReady = useDuskie((st) => st.settings.voice.enabled);
   const askModel = useDuskie((st) => st.askModel);
-  const speak = useDuskie((st) => st.settings.voice.speakAnswers);
+  const speak = useDuskie((st) => st.settings.voice.enabled && st.settings.voice.speakAnswers);
   const alt = useAltHeld();
   const toggleSpeak = useCallback(() => {
     const voice = useDuskie.getState().settings.voice;
-    void updateSettings({ voice: { ...voice, speakAnswers: !voice.speakAnswers } });
+    void updateSettings({ voice: { ...voice, enabled: true, speakAnswers: !(voice.enabled && voice.speakAnswers) } });
   }, []);
   // Ask tab only: Ctrl+N starts a fresh chat; leave streams running unbound.
   keys.askTabRef.current = tab === "ask";

@@ -61,6 +61,7 @@ export interface DuskieState {
   running: string | null;
   /** Ask mode: the island is a panel for commands and chat. */
   ask: AskState | null;
+  closedLocalOnly?: boolean;
   /** The Ask conversation. It outlives Ask mode closing. */
   turns: Turn[];
   /** The chat request in flight, if any. */

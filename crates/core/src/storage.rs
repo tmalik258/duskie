@@ -876,6 +876,27 @@ impl Storage {
         })
     }
 
+    pub fn delete_chats(&self, ids: &[String]) -> Result<Vec<String>, StorageError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut removed = Vec::new();
+        for id in ids {
+            if let Some(turns) = self.chat_turns(id)? {
+                self.delete_chat(id)?;
+                removed.push(turns);
+            }
+        }
+        tx.commit()?;
+        Ok(removed)
+    }
+
+    pub fn chat_references(&self, name: &str) -> Result<bool, StorageError> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM chats WHERE instr(turns_json, ?1) > 0)",
+            [name],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn delete_chat(&self, id: &str) -> Result<(), StorageError> {
         self.conn.execute("DELETE FROM chats WHERE id = ?1", [id])?;
         Ok(())
@@ -987,6 +1008,21 @@ mod tests {
         assert_eq!(rows[0].seq, 1);
         assert_eq!(s.clear_opens(Some("2026-09-22")).unwrap(), 1);
         assert_eq!(s.clear_opens(None).unwrap(), 1);
+    }
+
+    #[test]
+    fn deletes_only_selected_chats_across_the_full_history() {
+        let s = Storage::open_in_memory().unwrap();
+        for i in 0..45 {
+            s.save_chat(&i.to_string(), "Chat", r#"[{"content":"shared.png"}]"#)
+                .unwrap();
+        }
+        let ids: Vec<String> = (0..44).map(|i| i.to_string()).collect();
+        assert_eq!(s.delete_chats(&ids).unwrap().len(), 44);
+        assert!(s.chat_references("shared.png").unwrap());
+        assert_eq!(s.recent_chats(u32::MAX).unwrap()[0].id, "44");
+        s.delete_chats(&["44".into()]).unwrap();
+        assert!(!s.chat_references("shared.png").unwrap());
     }
 
     #[test]

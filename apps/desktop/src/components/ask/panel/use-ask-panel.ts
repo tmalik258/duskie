@@ -8,6 +8,7 @@ import { useAskTab } from "@/lib/ask-tab";
 import { api } from "@/lib/bridge";
 import { useCached } from "@/lib/cache";
 import { newChat, setAskFormText, setAskHits, stopListening, useAssistantName, useDuskie } from "@/lib/store";
+import { deleteChats } from "@/lib/store/ask-actions";
 import type { CalendarToday } from "@/lib/types";
 import { historyRows } from "../history";
 import { contextStarters } from "../starters";
@@ -76,18 +77,14 @@ export function useAskPanel() {
   // While clipboard history is open, typing filters it instead of asking.
   const clipFilter = s.clips !== null ? q : "";
   const shownClips = s.clips?.filter((c) => !clipFilter || c.text.toLowerCase().includes(clipFilter)) ?? [];
-  const history = historyRows(s.chats, s.historyKind, inHistory ? q : "", (id) => {
-    void api
-      .chatDelete(id)
-      .then(() => api.chatsList().then(s.setChats))
-      .catch((error: unknown) => s.setAskError(String(error)));
-  });
-  const clearChats = () => {
-    void Promise.all(s.chats.map((c) => api.chatDelete(c.id)))
+  const remove = (ids: string[]) => {
+    void deleteChats(ids)
       .then(() => api.chatsList())
       .then(s.setChats)
       .catch((error: unknown) => s.setAskError(String(error)));
   };
+  const history = historyRows(s.chats, s.historyKind, inHistory ? q : "", (id) => remove([id]));
+  const clearChats = () => remove(history.map((row) => row.id));
   // With a conversation going, the body keeps showing it while you type
   // the next question; commands show only before the first one.
   const inChat = turns.length > 0;

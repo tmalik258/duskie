@@ -1,5 +1,5 @@
 //! The skills library: skills found in Claude Code, Codex and Cursor folders,
-//! copied into one place, then written back to each tool the user switched on.
+//! copied into one place for Ask.
 //! Nothing in a skill runs here; files are only copied and hashed.
 
 use std::path::PathBuf;
@@ -66,6 +66,14 @@ pub async fn library_import(app: AppHandle, names: Vec<String>) -> CmdResult<Vec
         Ok(entries(&lib))
     })
     .await?
+}
+
+#[tauri::command]
+pub fn library_set_local(app: AppHandle, name: String, on: bool) -> CmdResult<Vec<Entry>> {
+    let lib = library_of(&app)?;
+    lib.set_target(&name, skill_library::Target::Local, on)
+        .map_err(|e| e.to_string())?;
+    Ok(entries(&lib))
 }
 
 #[tauri::command]

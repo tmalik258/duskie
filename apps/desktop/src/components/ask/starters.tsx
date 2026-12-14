@@ -80,7 +80,7 @@ export function contextStarters({
       stay: true,
     });
   }
-  out.push(...roleStarters(context, clip, focusInput, new Date(), coder));
+  out.push(...roleStarters(context, clip));
   out.push(
     {
       id: "starter:find",

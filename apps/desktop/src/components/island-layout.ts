@@ -47,12 +47,9 @@ export const SHELL_GLANCE = { width: 356, radius: 26 } as const;
 export const SHELL_CARD = { width: 372, radius: 26 } as const;
 export const SHELL_NOTIFY = { width: 340, radius: 26 } as const;
 
-/** Ask / Agents / Settings in-island sizes. */
+/** Ask / Settings in-island sizes. */
 export const SHELL_ASK = { width: 452, radius: 26 } as const;
-export const SHELL_AGENTS = { width: 560, one: 600, radius: 26 } as const;
 export const SHELL_SETTINGS = { width: 720, height: 520, nav: 196, radius: 26 } as const;
-/** Soft floor for shell/git-dock height when the Git panel is beside the island. */
-export const SHELL_GIT_MIN_H = 440;
 
 /** Hover intent: wait so a pass-over does not open glance. */
 export const SHELL_HOVER_IN_MS = 380;
@@ -98,12 +95,8 @@ export const COMPACT = {
 };
 
 export const EXPANDED = { width: 388, minHeight: 78, radius: 30, pad: PANEL_PAD };
-/** Ask mode, as in the design: 420 wide, 580 for the Agents tab. */
+/** Ask panel dimensions. */
 export const ASK_WIDTH = 420;
-export const AGENTS_WIDTH = 580;
-/** The board: two tiles across, three on a 1440p screen and up. */
-export const BOARD_WIDTH = 720;
-export const BOARD_WIDE_WIDTH = 940;
 /** Voice, Full listening style. */
 export const FULL_VOICE_WIDTH = 400;
 export const ASK_RADIUS = 26;
@@ -129,5 +122,3 @@ export const resize = spring(SPRINGS.settle);
 /** The Ask shortcut is a keyboard action used many times a day: Ask opens in one
  * quick, calm move, with no bounce and no blur. */
 export const askOpen = { duration: 0.2, ease: [0.23, 1, 0.32, 1] } as const;
-/** Agents is a richer surface: a short Dynamic Island spring, still snappy. */
-export const agentsOpen = spring({ response: 0.42, damping: 0.86 });

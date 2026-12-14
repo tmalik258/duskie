@@ -127,5 +127,3 @@ export function soonestMeeting(calendar: CalendarToday | null): { title: string;
 export const MAIL = /outlook|gmail|thunderbird|mail/i;
 
 export const MEETING = /teams|zoom|meet|onenote|notion|obsidian|notes/i;
-
-export const CODE = /code|cursor|visual studio|idea|pycharm|webstorm|terminal/i;

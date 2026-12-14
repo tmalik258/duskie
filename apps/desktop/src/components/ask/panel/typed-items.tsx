@@ -90,9 +90,11 @@ export function typedItems({ text, q, instant, commands, chats, openFile, focusA
         setAskHits(pending);
         void api
           .search(query)
-          .catch(() => [])
           .then((found) => {
             if (useDuskie.getState().askForm.hits === pending) setAskHits({ query, items: found });
+          })
+          .catch(() => {
+            if (useDuskie.getState().askForm.hits === pending) setAskHits({ query, items: [], failed: true });
           });
         focusAndSelectInput();
       },

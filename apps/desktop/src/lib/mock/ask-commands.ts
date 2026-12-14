@@ -1,14 +1,11 @@
 // Mock Ask panel, welcome, clipboard and search commands.
 
 import { call, emit, previewFlag, settings, suggestion } from "./handler";
-import { mockChanges, voiceStatus, welcomeDeferred, welcomeSpoken } from "./mock-chat";
+import { voiceStatus, welcomeDeferred, welcomeSpoken } from "./mock-chat";
 import { go } from "./mock-install-update";
 import { speakWelcome } from "./other-apps";
 
 export const askCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
-  agent_undo: (a) => {
-    mockChanges.v = a.path ? mockChanges.v.filter((f) => f.path !== a.path) : [];
-  },
   ask_close: () => {
     if (!settings.v.onboarded && !welcomeDeferred.v) {
       call("ask_open", { view: "welcome" });

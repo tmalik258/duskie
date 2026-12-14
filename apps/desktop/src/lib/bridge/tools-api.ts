@@ -64,6 +64,7 @@ export const toolsApi = {
   chatsList: () => invoke<ChatSummary[]>("chats_list"),
   chatGet: (id: string) => invoke<Turn[]>("chat_get", { id }),
   chatSave: (id: string, title: string, turns: Turn[]) => invoke<void>("chat_save", { id, title, turns }),
+  chatsDelete: (ids: string[]) => invoke<void>("chats_delete", { ids }),
   chatDelete: (id: string) => invoke<void>("chat_delete", { id }),
   setupStatus: () => invoke<SetupStatus>("setup_status"),
   setupRun: (id: string) => invoke<void>("setup_run", { id }),

@@ -1,4 +1,4 @@
-// Part of mock: mockChat, mockChanges, pendingAgentAnswer, welcomeDeferred, welcomeSpoken, voiceStatus, COMPOSIO_APPS.
+// Part of mock: mockChat, welcomeDeferred, welcomeSpoken, voiceStatus, COMPOSIO_APPS.
 
 import { call, emit, previewFlag, settings } from "./handler";
 import { later } from "./mock-install-update";
@@ -83,50 +83,6 @@ export function mockChat(a: Record<string, unknown>) {
   }
   setTimeout(tick, 900);
 }
-
-// Agent sessions: a short simulated run with a plan, steps, one question
-// and two changed files to review.
-export const mockChanges = {
-  v: [
-    {
-      path: "src/api/client.ts",
-      status: "modified",
-      added: 9,
-      removed: 2,
-      hunks: [
-        {
-          header: "@@ -12,6 +12,13 @@ export async function get(url: string) {",
-          lines: [
-            " export async function get(url: string) {",
-            "-  const res = await fetch(url);",
-            "-  return res.json();",
-            "+  for (let attempt = 0; attempt < 3; attempt++) {",
-            "+    const res = await fetch(url);",
-            "+    if (res.ok) return res.json();",
-            "+    await sleep(250 * 2 ** attempt);",
-            "+  }",
-            "+  throw new Error('GET failed: ' + url);",
-            " }",
-          ],
-        },
-      ],
-    },
-    {
-      path: "src/api/client.test.ts",
-      status: "added",
-      added: 3,
-      removed: 0,
-      hunks: [
-        {
-          header: "@@ -0,0 +1,3 @@",
-          lines: ["+test('retries', async () => {", "+  expect(await get('/flaky')).toEqual({ ok: true });", "+});"],
-        },
-      ],
-    },
-  ],
-};
-
-export const pendingAgentAnswer: { v: (() => void) | null } = { v: null };
 
 export const welcomeDeferred = { v: false };
 // `?settings` opens Settings once the island has loaded (visual checks).

@@ -113,8 +113,7 @@ export function explain(error: string, provider: string | null | undefined): Fai
   return { title: "That did not work", detail: error };
 }
 
-/** A failed answer: what happened, the fix (Enter), the agent (Ctrl Enter)
- * and Retry (Alt T). */
+/** A failed answer: what happened, the fix (Enter) and Retry (Alt T). */
 export function FailureCard({ turn }: { turn: Turn }) {
   const f = explain(turn.error ?? "", turn.provider);
   const [busy, setBusy] = useState<string | null>(null);

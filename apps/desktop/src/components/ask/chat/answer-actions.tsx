@@ -8,7 +8,6 @@ import { askAgain, thinkHarder, useDuskie } from "@/lib/store";
 import { Tip } from "../../tip";
 import { ActIcon, SaveRecipe, StopIcon } from "./yaml-block";
 
-/** The coding agent that gets handoffs, or null when neither is installed. */
 /** Copy, Retry and Think harder under an answer. Who answered and how fast
  * sit behind the info button: hover to peek, click to keep them shown, click
  * again to hide. Keys work on the last answer only. */

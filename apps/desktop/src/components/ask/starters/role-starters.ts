@@ -4,18 +4,12 @@
 
 import { sendChat } from "@/lib/store";
 import type { AskContext } from "@/lib/types";
-import { CODE, type Command, MAIL, MEETING } from "./command";
+import { type Command, MAIL, MEETING } from "./command";
 
 /** Everyday work help from the app you are in and the time of day:
  * inbox triage and replies in your tone, notes to tasks, standup and
- * weekly status, handing work to a coding agent. */
-export function roleStarters(
-  context: AskContext | null,
-  clip: string | null | undefined,
-  focusInput: (prefix: string) => void,
-  now = new Date(),
-  coder = true,
-): Command[] {
+ * weekly status. */
+export function roleStarters(context: AskContext | null, clip: string | null | undefined, now = new Date()): Command[] {
   const out: Command[] = [];
   const where = `${context?.app ?? ""} ${context?.title ?? ""}`;
   if (MAIL.test(where)) {
@@ -46,16 +40,6 @@ export function roleStarters(
       icon: "check",
       run: () =>
         sendChat("Turn the notes I copied into a task list with an owner and due date each.", { clipboard: true }),
-      stay: true,
-    });
-  }
-  if (coder && CODE.test(where)) {
-    out.push({
-      id: "starter:delegate",
-      label: "Hand this to a coding agent",
-      hint: "Say what to do",
-      icon: "pr",
-      run: () => focusInput("Ask the coding agent to "),
       stay: true,
     });
   }

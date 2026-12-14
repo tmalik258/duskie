@@ -1,10 +1,8 @@
 //! Composio in Ask mode: the apps connected there (Jira, Trello, Slack,
 //! Gmail, Notion and more) become tools for the local model.
 //!
-//! The local model may only read. A tool that would change something
-//! (send, create, move, delete, run code) is refused and the chat offers to
-//! continue in Claude Code instead, where its own permission prompts and the
-//! island's Allow or Deny cover writes. Every tool call is logged.
+//! Proposed changes wait for a user action. A model that cannot finish
+//! a request can report its limitation so Ask can offer another model.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -28,7 +26,7 @@ pub const TOOL_EVENT: &str = "ai://tool";
 /// A first status line from the question alone, before any tool runs.
 pub const ACK_EVENT: &str = "ai://ack";
 /// The tool the local model calls when a request is beyond it.
-pub const HANDOFF_TOOL: &str = "continue_in_claude_code";
+pub const LIMIT_TOOL: &str = "report_limit";
 /// Most Composio tools offered to the local model at once; small models do
 /// worse with long tool lists.
 const MAX_TOOLS: usize = 6;
@@ -322,7 +320,7 @@ fn plumbing(name: &str) -> bool {
     .any(|p| upper.contains(p))
 }
 
-/// The tools most related to the question, best first, plus the handoff.
+/// The tools most related to the question, best first, plus the limitation tool.
 pub fn pick_tools(tools: &[McpTool], question: &str) -> Vec<ToolDef> {
     let q: Vec<String> = question
         .split(|c: char| !c.is_alphanumeric())
@@ -344,7 +342,7 @@ pub fn pick_tools(tools: &[McpTool], question: &str) -> Vec<ToolDef> {
     };
     let mut ranked: Vec<&McpTool> = tools.iter().filter(|t| !plumbing(&t.name)).collect();
     ranked.sort_by(|a, b| score(b).cmp(&score(a)).then_with(|| a.name.cmp(&b.name)));
-    let handoff = handoff_tool();
+    let handoff = limit_tool();
     let size = |t: &ToolDef| t.name.len() + t.description.len() + t.parameters.to_string().len();
     let mut used = size(&handoff);
     let mut out: Vec<ToolDef> = Vec::new();
@@ -368,12 +366,12 @@ pub fn pick_tools(tools: &[McpTool], question: &str) -> Vec<ToolDef> {
     out
 }
 
-fn handoff_tool() -> ToolDef {
+fn limit_tool() -> ToolDef {
     ToolDef {
-        name: HANDOFF_TOOL.into(),
+        name: LIMIT_TOOL.into(),
         description: "Use when the request needs changes in an app (sending, creating, \
             updating, moving, deleting), needs many steps, or you cannot do it well. The user \
-            can then continue in Claude Code with this conversation."
+            can then choose another model in Ask."
             .into(),
         parameters: serde_json::json!({
             "type": "object",
@@ -389,7 +387,7 @@ or page, propose offers an action (move, zip, convert, open) as a button the use
 never say you did something you only proposed. Other tools read and change the user's apps; a change (send, create, update, delete) is \
 prepared as a button the user taps, so call the tool as usual and say it waits for their tap. \
 browser reads and acts on web pages in their browser. Look things up before answering. When \
-the request needs more than you can do, call continue_in_claude_code with a short reason. \
+the request needs more than you can do, call report_limit with a short reason. \
 Never invent data you did not read with a tool.";
 
 #[derive(Clone, Serialize)]
@@ -422,7 +420,7 @@ impl ToolRunner for Runner {
             ToolNote {
                 id: &self.chat_id,
                 name,
-                source: if crate::ask_tools::is_own(name) || name == HANDOFF_TOOL {
+                source: if crate::ask_tools::is_own(name) || name == LIMIT_TOOL {
                     None
                 } else if name.contains("__") {
                     Some(duskie_core::connectors::Source::Direct.label())
@@ -435,15 +433,13 @@ impl ToolRunner for Runner {
     }
 
     async fn run(&self, name: &str, arguments: &Value) -> String {
-        if name == HANDOFF_TOOL {
+        if name == LIMIT_TOOL {
             let reason = arguments["reason"]
                 .as_str()
                 .filter(|r| !r.trim().is_empty())
                 .unwrap_or("needs more than the local model can do");
             *lock(&self.handoff) = Some(reason.chars().take(160).collect());
-            return "Noted. Tell the user in one sentence that Claude Code can finish this, \
-                    with the button below the answer."
-                .into();
+            return "Explain the limitation briefly. Do not claim the task was completed.".into();
         }
         if self.offline && crate::ask_tools::is_web(name) {
             return "Error: this question is set to This PC only, so nothing goes online. \
@@ -487,7 +483,7 @@ impl ToolRunner for Runner {
     }
 
     fn parallel(&self, name: &str) -> bool {
-        if crate::ask_tools::is_own(name) || name == HANDOFF_TOOL {
+        if crate::ask_tools::is_own(name) || name == LIMIT_TOOL {
             return crate::ask_tools::reads_only(name);
         }
         // A Composio tool that only reads (no meta tool that runs others).
@@ -726,7 +722,7 @@ what it shows, anything that looks wrong. Be concise."
             if client.is_some() || !direct.is_empty() {
                 defs.extend(pick_tools(&tools, question));
             } else {
-                defs.push(handoff_tool());
+                defs.push(limit_tool());
             }
         }
         log::info!(
@@ -1243,7 +1239,7 @@ mod tests {
     }
 
     #[test]
-    fn picks_related_tools_and_adds_the_handoff() {
+    fn picks_related_tools_and_adds_the_limitation_tool() {
         let tool = |n: &str, d: &str| McpTool {
             name: n.into(),
             description: d.into(),
@@ -1266,7 +1262,7 @@ mod tests {
         assert_eq!(picked.len(), MAX_TOOLS + 1);
         assert_eq!(picked[0].name, "JIRA_SEARCH_ISSUES");
         assert!(picked.iter().any(|t| t.name == "COMPOSIO_SEARCH_TOOLS"));
-        assert_eq!(picked.last().unwrap().name, HANDOFF_TOOL);
+        assert_eq!(picked.last().unwrap().name, LIMIT_TOOL);
     }
 
     #[test]
@@ -1294,7 +1290,7 @@ mod tests {
             picked.iter().any(|t| t.name == "SMALL_LIST"),
             "a small tool still fits"
         );
-        assert_eq!(picked.last().unwrap().name, HANDOFF_TOOL);
+        assert_eq!(picked.last().unwrap().name, LIMIT_TOOL);
     }
 
     #[test]

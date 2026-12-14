@@ -2,8 +2,8 @@
 // on its right: history filter, speak, mic, model, stop, new chat, send.
 
 import { type KeyboardEvent, type RefObject, useState } from "react";
-import { cancelChat, startListening, stopListening } from "@/lib/store";
-import { addAskFile, removeAskFile, useAskFiles } from "@/lib/store/ask-files";
+import { cancelChat, startListening, stopListening, useDuskie } from "@/lib/store";
+import { addAskFile, discardUpload, removeAskFile, useAskFiles } from "@/lib/store/ask-files";
 import type { ProviderStatus } from "@/lib/types";
 import { AttachButton, ContextChips } from "../../attach/attach-bar";
 import { eventFiles, saveFile } from "../../attach/save-file";
@@ -15,9 +15,15 @@ import { IconButton } from "./icon-button";
 
 /** Saves files and adds them as chips; the first failure is returned. */
 async function attach(files: File[]): Promise<string | null> {
+  const { conversation, turns } = useDuskie.getState();
   for (const f of files) {
     try {
       const a = await saveFile(f);
+      const current = useDuskie.getState();
+      if (current.conversation !== conversation || current.turns.length !== turns.length) {
+        discardUpload(a.path);
+        return "The chat changed. Attach the file again.";
+      }
       addAskFile({ name: a.name, path: a.path, folder: false, url: a.url });
     } catch (e) {
       return e instanceof Error ? e.message : String(e);
@@ -123,7 +129,7 @@ export function AskField(p: {
               >
                 <Icon name={p.speak ? "speaker" : "speakerOff"} size={14} />
               </IconButton>
-              {!p.streaming && (
+              {p.voiceReady && !p.streaming && (
                 <IconButton
                   label={`Talk, or say ${p.assistant} (Alt V)`}
                   keys={p.alt}

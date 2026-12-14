@@ -50,8 +50,8 @@ export function buildItems(c: RowsCtx): Item[] {
         </>
       ),
       run: () => {
-        sendChat(c.text.trim());
-        // Agent turns clear the field; app/file/folder hits keep the draft.
+        sendChat(c.text.trim(), undefined, true);
+        // Ask turns clear the field; app/file/folder hits keep the draft.
         setAskFormText("");
         c.focusAndSelectInput();
       },

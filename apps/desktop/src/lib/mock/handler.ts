@@ -1,4 +1,4 @@
-// Part of mock: Handler, Commands, registry, call, handlers, settings, mailStatus, library, mockFiles, previewFlag, GIT_PARITY_REPO, gitParityStatus, gitParityBranches, gitParityLog, gitParityFileDiff, gitParityReposOverview, mascot, suggestion, epoch, mockDnd, mockUpdateProgress, mockActivitySnapshot, activitySnapshot, emit.
+// Browser fixture registry and shared preview state.
 
 import type { LibrarySkill, MailStatus } from "../types";
 import {
@@ -31,16 +31,6 @@ export const mailStatus: { v: MailStatus } = {
 
 export const library: { v: LibrarySkill[] } = { v: [] };
 
-export const mockFiles: Record<string, string> = {
-  "src/main.ts": 'console.log("hello");\nexport {};\n',
-  "README.md": "# Demo\n",
-};
-if (typeof localStorage !== "undefined") {
-  try {
-    Object.assign(settings.v, JSON.parse(localStorage.getItem("sidekick.mock.savedFolders") ?? "{}"));
-  } catch {}
-}
-
 /** Preview switches: `?nomodel` has no AI set up, `?offline` no internet. */
 export const previewFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
@@ -54,78 +44,7 @@ if (typeof location !== "undefined") {
   settings.v.theme = (q.get("theme") as Settings["theme"] | null) ?? settings.v.theme;
   if (q.get("voice") === "full") settings.v.voice.listeningStyle = "full";
   if (q.has("live")) settings.v.voice.live = true;
-  if (q.has("git")) {
-    settings.v.codeFolders = ["C:/code/shop"];
-    settings.v.savedProjects = ["C:/code/shop"];
-  }
 }
-
-const GIT_PARITY_REPO = "C:/code/shop";
-
-export const gitParityStatus = () => [
-  { path: "apps/desktop/src/components/agents/GitDock.tsx", kind: "M", staged: true, unstaged: false },
-  { path: "apps/desktop/src/lib/mock.ts", kind: "M", staged: false, unstaged: true },
-  { path: "apps/desktop/tests/parity/helpers.ts", kind: "?", staged: false, unstaged: true },
-];
-
-export const gitParityBranches = () => [
-  { name: "main", current: false, ahead: 0, behind: 2, upstream: true },
-  { name: "feat/git-dock", current: true, ahead: 3, behind: 0, upstream: true },
-  { name: "fix/island-width", current: false, ahead: 1, behind: 0, upstream: true },
-];
-
-export const gitParityLog = () => [
-  { hash: "b56ca02", subject: "Git dock parity fixtures", author: "You", when: "2 hours ago" },
-  { hash: "509e408", subject: "Prototype-aligned git bar", author: "You", when: "3 hours ago" },
-  { hash: "a5e488a", subject: "Repos tab seam", author: "Ayesha", when: "yesterday" },
-];
-
-export const gitParityFileDiff = (file: string, staged: boolean) => ({
-  path: file,
-  status: "modified" as const,
-  added: staged ? 2 : 1,
-  removed: 1,
-  hunks: [
-    {
-      header: "@@ -1,4 +1,5 @@",
-      lines: [
-        " export function GitDock() {",
-        "-  return null;",
-        '+  return <section className="gd-dock-panel" />;',
-        "+  // parity mock hunk",
-      ],
-    },
-  ],
-});
-
-export const gitParityReposOverview = () => ({
-  via: "gh" as const,
-  repos: [
-    {
-      name: "shop",
-      path: GIT_PARITY_REPO,
-      slug: "acme/shop",
-      branch: "feat/git-dock",
-      ahead: 3,
-      behind: 0,
-      changed: 3,
-      ci: "fail" as const,
-      reviews: 1,
-      prs: [
-        {
-          number: 42,
-          title: "Fix login redirect",
-          url: "https://github.com/acme/shop/pull/42",
-          branch: "feat/git-dock",
-          mine: true,
-          ci: "fail" as const,
-          failing: ["test (windows)"],
-          reviewRequested: false,
-        },
-      ],
-    },
-  ],
-});
 
 export const mascot: { v: MascotState } = { v: previewFlag("orphan") ? "working" : "idle" };
 

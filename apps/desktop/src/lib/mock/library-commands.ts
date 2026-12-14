@@ -1,6 +1,5 @@
 // Mock skill library and capability commands.
 
-import type { SkillTarget } from "../types";
 import { library, settings } from "./handler";
 
 export const libraryCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
@@ -21,9 +20,9 @@ export const libraryCommands: Record<string, (args: Record<string, unknown>) => 
         });
     return library.v;
   },
-  library_set_target: (a) => {
-    const { name, target, on } = a as { name: string; target: SkillTarget; on: boolean };
-    library.v = library.v.map((l) => (l.name === name ? { ...l, targets: { ...l.targets, [target]: on } } : l));
+  library_set_local: (a) => {
+    const { name, on } = a as { name: string; on: boolean };
+    library.v = library.v.map((l) => (l.name === name ? { ...l, targets: { ...l.targets, local: on } } : l));
     return library.v;
   },
   library_remove: (a) => {
@@ -61,6 +60,7 @@ export const libraryCommands: Record<string, (args: Record<string, unknown>) => 
   library_install_fetched: (a) => {
     const { url, commit, names } = a as { url: string; commit: string; names: string[] };
     for (const name of names) {
+      const targets = library.v.find((entry) => entry.name === name)?.targets ?? { local: true };
       library.v = library.v.filter((l) => l.name !== name);
       library.v.push({
         name,
@@ -68,7 +68,7 @@ export const libraryCommands: Record<string, (args: Record<string, unknown>) => 
         origin: "url",
         hash: commit,
         hasScripts: name === "deploy",
-        targets: { claude: true, codex: true, local: true },
+        targets,
         synced: {},
         url,
         commit,
@@ -76,7 +76,6 @@ export const libraryCommands: Record<string, (args: Record<string, unknown>) => 
     }
     return library.v;
   },
-  library_sync: () => ({ written: library.v.map((l) => l.name), conflicts: [], backups: [] }),
   skills_list: () => [
     {
       id: "dev.open-in-browser",

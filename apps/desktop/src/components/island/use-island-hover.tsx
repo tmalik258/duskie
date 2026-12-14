@@ -108,8 +108,6 @@ export function useIslandHover(c: IslandStore & IslandWork) {
               : focusLeft !== null
                 ? { text: `Focus · ${focusLeft}`, thinking: false, focus: true }
                 : null;
-  // Only agents at work: hover lists them (and answers in place) instead of
-  // opening Ask.
   // Full listening style: the island opens while you talk, with a waveform,
   // a timer and your words larger, instead of the slim pill.
   const fullVoice =

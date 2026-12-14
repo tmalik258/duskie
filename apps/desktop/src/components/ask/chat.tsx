@@ -1,6 +1,6 @@
 "use client";
 
-// The conversation: turns, live steps, the streamed answer, retry and handoff.
+// The conversation: turns, live steps, the streamed answer, retry and model selection.
 
 import { extractChoices, splitOptions } from "@/lib/options";
 import { useDuskie } from "@/lib/store";
@@ -60,7 +60,9 @@ export function Chat({ turns }: { turns: Turn[] }) {
                 No answer came back. Ask again, or try another model.
               </p>
             )}
-            {!t.streaming && isLast && t.provider && blank(t) && !t.error && <TryAnother from={t.provider} />}
+            {!t.streaming && isLast && t.provider && (blank(t) || t.handoff) && !t.error && (
+              <TryAnother from={t.provider} />
+            )}
             {!t.streaming && !blank(t) && splitOptions(t.content).stats.length > 0 && (
               <div className="ak-stats">
                 {splitOptions(t.content).stats.map((st) => (

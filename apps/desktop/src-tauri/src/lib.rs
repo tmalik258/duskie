@@ -175,6 +175,8 @@ pub fn run() {
             commands::chats_list,
             commands::chat_get,
             commands::chat_save,
+            commands::chats_delete,
+            commands::discard_attachment,
             commands::chat_delete,
             commands::suggestion_always,
             commands::later_list,
@@ -260,6 +262,7 @@ pub fn run() {
             commands::library_review,
             commands::library_list,
             commands::library_import,
+            commands::library_set_local,
             commands::library_remove,
             commands::library_fetch_url,
             commands::library_install_fetched,
@@ -458,6 +461,8 @@ pub fn start_features(app: &AppHandle) {
     moments::start(app);
     inbox::start(app);
     mail::start(app);
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || commands::clean_uploads(&handle, &[]));
     recipes::start(app);
     brief::start(app, state.data_dir.join("last-brief"));
     search::reindex_folders(app);

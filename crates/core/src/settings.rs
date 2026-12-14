@@ -389,9 +389,8 @@ pub struct ComposioSettings {
     pub headers: BTreeMap<String, String>,
 }
 
-/// Voice: wake word on by default. Speech models download on launch when
-/// missing. The microphone is always available for push-to-talk (mic button),
-/// but passive listening only when wake word is on and Duskie is not paused.
+/// Push to talk loads speech models on demand. Passive listening requires
+/// an enabled wake word and stops when Duskie is paused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VoiceSettings {

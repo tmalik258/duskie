@@ -1,6 +1,6 @@
 "use client";
 
-// Keys that work wherever focus is in Ask: Ctrl Tab, Ctrl N, Ctrl G, the Alt
+// Keys that work wherever focus is in Ask: Ctrl Tab, Ctrl N, the Alt
 // shortcuts and Esc. What they act on changes every render, so they read it
 // from refs the panel refreshes.
 
@@ -13,13 +13,13 @@ export function useAskKeys(inputRef: RefObject<HTMLInputElement | null>) {
   const escRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      // Ctrl Tab / Ctrl Shift Tab move between Ask, Agents and History.
+      // Ctrl Tab / Ctrl Shift Tab move between Ask, History and Settings.
       if (e.ctrlKey && e.key === "Tab") {
         e.preventDefault();
         altKeys.current.tab?.(e.shiftKey);
         return;
       }
-      // Ctrl/Cmd N on Ask: new chat without aborting a stream. Agents keeps Ctrl N.
+      // Ctrl/Cmd N on Ask: new chat without aborting a stream.
       if (askTabRef.current && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "n" && !e.repeat) {
         e.preventDefault();
         newChatRef.current();

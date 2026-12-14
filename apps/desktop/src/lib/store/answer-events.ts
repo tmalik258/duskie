@@ -87,7 +87,7 @@ export function onAiProposal({ chatId, id, label, step, undoable }: EventPayload
 export function onAiDone({ id, provider, error, handoff, cost }: EventPayloads[typeof EVENTS.aiDone], sounds: boolean) {
   flushText();
   timings.done(id);
-  const wasLive = liveAnswer(id);
+  const wasLive = liveIds.has(id);
   if (wasLive) {
     liveIds.delete(id);
     liveText.delete(id);
@@ -113,7 +113,7 @@ export function onAiDone({ id, provider, error, handoff, cost }: EventPayloads[t
   }));
   if (useDuskie.getState().chatId === id) {
     useDuskie.setState({ chatId: null });
-    const keep = !wasLive || useDuskie.getState().settings.voice.liveHistory !== false;
+    const keep = !useDuskie.getState().turns.at(-1)?.transient;
     if (sounds && keep && !useDuskie.getState().chatSkill) saveChat();
     // Ask was closed while the answer came in: bring it back with the answer.
     if (sounds && !wasLive && !useDuskie.getState().ask && useDuskie.getState().turns.length > 0) {

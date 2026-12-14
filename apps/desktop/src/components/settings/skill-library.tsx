@@ -1,6 +1,6 @@
 "use client";
 
-// One library of skills for Claude Code, Codex, Cursor and the local model.
+// Import skills for Ask from local folders or a GitHub link.
 // Skills are copied, never run. Skills with scripts are marked and left
 // unticked, and a link or an update shows what would change before anything does.
 

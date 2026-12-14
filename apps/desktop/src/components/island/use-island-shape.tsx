@@ -143,12 +143,8 @@ export function useIslandShape(c: IslandStore & IslandWork & IslandHover & Islan
   });
   const layout = shellGeom({
     id: registryId,
-    agentsWide: false,
-    agentsBoard: false,
-    boardWide: false,
     contentHeight,
     pillWidth: pillModel && pillMeasured ? pillMeasured : pillWidth,
-    askTab,
     // Fixed shell size - IslandSettings uses the same height so inner panes can scroll.
     settingsHeight: view === "settings" ? SHELL_SETTINGS.height + 18 : undefined,
     reduced,

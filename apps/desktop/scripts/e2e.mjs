@@ -249,7 +249,7 @@ try {
   });
 
   await test("AI settings say why a model cannot be used", async () => {
-    await clickText("AI");
+    await clickText("AI models");
     await waitFor(
       "a reason instead of a switch",
       () => /No key|Not installed|Not running/.test(document.body.textContent),

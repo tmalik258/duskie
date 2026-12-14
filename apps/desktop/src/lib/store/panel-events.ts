@@ -92,7 +92,6 @@ export function onBrowsersChanged() {
 }
 
 /** This PC only of the chat that was open, for when Ask comes back to it. */
-let keptLocalOnly = false;
 
 let askClosedAt = Date.now();
 
@@ -125,7 +124,12 @@ export function onAskOpen(open: EventPayloads[typeof EVENTS.askOpen]) {
   // A new chat starts from the setting.
   const state = useDuskie.getState();
   const sameChat = state.turns.length > 0;
-  const localOnly = sameChat ? (state.ask?.localOnly ?? keptLocalOnly) : state.settings.ai.localOnly;
+  const localOnly = sameChat
+    ? (state.ask?.localOnly ??
+      state.closedLocalOnly ??
+      state.turns.findLast((t) => t.role === "user")?.localOnly ??
+      state.settings.ai.localOnly)
+    : state.settings.ai.localOnly;
   useDuskie.setState({
     ask: {
       view: open.view ?? "ask",
@@ -152,9 +156,8 @@ export function onAskClose(payload: EventPayloads[typeof EVENTS.askClose]) {
   }
   if (panelGen > 0) lastPanelCloseGen = panelGen;
   askClosedAt = Date.now();
-  keptLocalOnly = useDuskie.getState().ask?.localOnly ?? false;
   if (useDuskie.getState().hearing !== null) stopListening();
-  useDuskie.setState({ ask: null });
+  useDuskie.setState({ ask: null, closedLocalOnly: current?.localOnly ?? useDuskie.getState().closedLocalOnly });
   // Hide parks welcome; do not fight the park with ensure_welcome.
   if (payload.reason === "defer") return;
   if (!useDuskie.getState().settings.onboarded) {

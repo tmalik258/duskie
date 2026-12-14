@@ -44,6 +44,7 @@ export function AskBody({ m }: { m: AskPanelModel }) {
           query={hits.query}
           items={hits.items}
           loading={hits.loading === true}
+          failed={hits.failed}
           onBack={m.closeHits}
           active={Math.min(s.pick, hits.items.length - 1)}
           onHover={s.setPick}

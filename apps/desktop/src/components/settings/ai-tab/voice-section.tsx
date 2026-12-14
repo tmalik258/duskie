@@ -33,12 +33,21 @@ export function VoiceSection({ voice, onError }: { voice: VoiceSettings; onError
   return (
     <>
       <Toggle
+        label={`Talk to ${name}`}
+        hint="Use the microphone button or the Talk shortcut."
+        checked={voice.enabled}
+        onChange={(enabled) =>
+          void set({ enabled, ...(!enabled ? { wakeWord: false, speakAnswers: false, speakSuggestions: false } : {}) })
+        }
+      />
+      <Toggle
         label="Wake word"
         hint={`Off: only the mic button listens. On: say "${name}"`}
-        checked={voice.wakeWord}
+        checked={voice.enabled && voice.wakeWord}
         onChange={(wakeWord) => {
-          void set({ wakeWord, ...(wakeWord ? { enabled: true } : {}) }).then(() => {
-            if (wakeWord && missing > 0 && !downloading) return api.voiceDownload().catch((e) => onError(String(e)));
+          void set({ wakeWord, ...(wakeWord ? { enabled: true } : {}) }).then((saved) => {
+            if (saved && wakeWord && missing > 0 && !downloading)
+              return api.voiceDownload().catch((e) => onError(String(e)));
           });
         }}
       />
@@ -99,7 +108,7 @@ export function VoiceSection({ voice, onError }: { voice: VoiceSettings; onError
         label="Speak replies"
         hint="Also the speaker button next to the mic, Alt S."
         checked={voice.speakAnswers}
-        onChange={(speakAnswers) => void set({ speakAnswers })}
+        onChange={(speakAnswers) => void set({ speakAnswers, ...(speakAnswers ? { enabled: true } : {}) })}
       />
       <Toggle
         label="Interrupt by talking"
@@ -140,7 +149,7 @@ export function VoiceSection({ voice, onError }: { voice: VoiceSettings; onError
         label="Read suggestions aloud"
         hint='Answer with "open" or "not now"'
         checked={voice.speakSuggestions}
-        onChange={(speakSuggestions) => void set({ speakSuggestions })}
+        onChange={(speakSuggestions) => void set({ speakSuggestions, ...(speakSuggestions ? { enabled: true } : {}) })}
       />
       <Toggle
         label="Keep voice answers in history"

@@ -45,6 +45,7 @@ export const askApi = {
   composioUseKey: (key: string) => invoke<string>("composio_use_key", { key }),
   windowsSettingsOpen: (page: string) => invoke<void>("windows_settings_open", { page }),
   pcSwitch: (name: string, on: boolean) => invoke<string>("pc_switch", { name, on }),
+  discardAttachment: (path: string) => invoke<void>("discard_attachment", { path }),
   saveAttachment: (name: string, data: number[]) => invoke<string>("save_attachment", { name, data }),
   /** The island steps down from always-on-top while a file picker is open. */
   islandDialog: (open: boolean) => invoke<void>("island_dialog", { open }),

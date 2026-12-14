@@ -83,6 +83,7 @@ export interface Turn extends ChatMessage {
   cost?: number;
   /** Answered Live: spoken as it was heard, so Live history can filter it. */
   live?: boolean;
+  transient?: boolean;
   /** When the question was sent (ms since 1970), and how long the answer took. */
   startedAt?: number;
   tookMs?: number;

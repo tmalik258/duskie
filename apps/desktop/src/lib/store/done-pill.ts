@@ -1,4 +1,4 @@
-// The done pill, merge view, saving chats and hover.
+// The done pill, saving chats and hover.
 
 import { api } from "../bridge";
 import type { VoiceStatus } from "../types";
@@ -21,14 +21,26 @@ export function voiceReady(voice: VoiceStatus | null): boolean {
   return voice?.models.some((m) => m.id === "voice" && m.installed) ?? false;
 }
 
+export const pendingSaves = new Map<string, Promise<void>>();
+
 /** Saves the conversation so Ask mode can list it later. */
 export function saveChat() {
   const { turns, conversation } = useDuskie.getState();
-  const first = turns.find((t) => t.role === "user");
+  const saved = turns.filter((t) => !t.transient && !t.streaming);
+  const first = saved.find((t) => t.role === "user");
   if (!first) return;
   const title = first.content.length > 60 ? `${first.content.slice(0, 57)}...` : first.content;
-  const clean = turns.filter((t) => !t.streaming).map(({ streaming: _, tool: __, ...t }) => t);
-  void api.chatSave(conversation, title, clean).catch(() => undefined);
+  const clean = saved.map(({ streaming: _, tool: __, ...t }) => t);
+  const previous = pendingSaves.get(conversation) ?? Promise.resolve();
+  const save = previous
+    .then(() => api.chatSave(conversation, title, clean))
+    .catch((error) => {
+      console.error("Could not save chat", error);
+    });
+  pendingSaves.set(conversation, save);
+  void save.then(() => {
+    if (pendingSaves.get(conversation) === save) pendingSaves.delete(conversation);
+  });
 }
 
 export const setHovered = (hovered: boolean) => {

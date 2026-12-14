@@ -66,13 +66,6 @@ export const cloudKeys: Record<CloudId, boolean> = {
 };
 
 export function saveSettings(next: Settings): Settings {
-  if (settings.v.codeFolders.some((p) => !next.codeFolders.includes(p))) {
-    next = { ...next, savedProjects: next.savedProjects.filter((p) => next.codeFolders.includes(p)) };
-  }
-  localStorage.setItem(
-    "sidekick.mock.savedFolders",
-    JSON.stringify({ codeFolders: next.codeFolders, savedProjects: next.savedProjects }),
-  );
   settings.v = next;
   emit("settings://changed", settings.v);
   emit("voice://state", call("voice_status"));

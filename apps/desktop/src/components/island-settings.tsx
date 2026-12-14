@@ -2,7 +2,7 @@
 
 // Settings mode: the island grows into the settings page, under the same
 // tab row as Ask. Esc or clicking elsewhere closes it; Ctrl Tab or a tab
-// goes back to Ask, Agents, Repos or History.
+// goes back to Ask or History.
 
 import { useEffect } from "react";
 import { setTab } from "@/lib/ask-tab";

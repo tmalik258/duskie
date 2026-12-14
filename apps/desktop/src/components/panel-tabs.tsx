@@ -1,8 +1,6 @@
 "use client";
 
-// The one tab row for the open island: Ask, Agents and Repos as words, with
-// History and Settings as icons on the right. Ctrl Tab goes through all five.
-// The selected background is a shared layout pill that slides between tabs.
+// Ask, History and Settings share one sliding selection indicator.
 
 import { motion } from "motion/react";
 import type { AskTab } from "@/lib/ask-tab";
@@ -13,10 +11,10 @@ import { Tip } from "./tip";
 
 export type PanelTab = AskTab | "settings";
 
-/** Critically damped spring; matches GitTabs underline. */
+/** Critically damped spring for the selected tab. */
 const PILL = { type: "spring", stiffness: 400, damping: 40, mass: 1 } as const;
 
-/** The Ctrl Tab order. Not a coder: no Agents or Repos. */
+/** Ctrl Tab cycles through the visible panels. */
 export function tabOrder(): PanelTab[] {
   return ["ask", "history", "settings"];
 }

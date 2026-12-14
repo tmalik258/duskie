@@ -1,9 +1,8 @@
-// The skills in the library: where each one syncs, updates for linked
-// ones, Remove, and Sync now.
+// Local availability and updates for imported skills.
 
 import { api } from "@/lib/bridge";
 import type { LibrarySkill } from "@/lib/types";
-import { Button } from "../ui";
+import { Button, Toggle } from "../ui";
 import { Badge, ORIGIN } from "./pick";
 
 export function LibraryList({
@@ -47,6 +46,11 @@ export function LibraryList({
                 </Button>
               </span>
             </div>
+            <Toggle
+              label={`Use ${s.name} in Ask`}
+              checked={!!s.targets.local}
+              onChange={(on) => void api.librarySetLocal(s.name, on).then(onLib).catch(fail)}
+            />
           </li>
         ))}
       </ul>

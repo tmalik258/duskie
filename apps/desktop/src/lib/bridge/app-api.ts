@@ -70,6 +70,7 @@ export const appApi = {
   libraryReview: () => invoke<FoundSkill[]>("library_review"),
   libraryList: () => invoke<LibrarySkill[]>("library_list"),
   libraryImport: (names: string[]) => invoke<LibrarySkill[]>("library_import", { names }),
+  librarySetLocal: (name: string, on: boolean) => invoke<LibrarySkill[]>("library_set_local", { name, on }),
   libraryRemove: (name: string) => invoke<LibrarySkill[]>("library_remove", { name }),
   libraryFetchUrl: (url: string) => invoke<LinkPreview>("library_fetch_url", { url }),
   libraryInstallFetched: (url: string, commit: string, names: string[]) =>

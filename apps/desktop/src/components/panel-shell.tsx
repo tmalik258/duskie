@@ -1,6 +1,6 @@
 "use client";
 
-// Shared Ask / Agents / Git chrome: one .ak wrapper and one tab row that stay
+// Ask and History share one .ak wrapper and one tab row that stay
 // mounted across tab switches so the selected pill can slide.
 
 import type { ReactNode } from "react";

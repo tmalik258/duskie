@@ -71,6 +71,8 @@ export function autoContext(q: string, ask: AskState | null): { window: boolean;
  * the question ends the same way; then it is shown at once.
  */
 export interface EarlyChat {
+  conversation: string;
+  localOnly: boolean;
   id: string;
   q: string;
   tools: { name: string; label?: string; source?: string | null }[];
@@ -80,7 +82,7 @@ export interface EarlyChat {
 /** Sticky Ask input + search results for the app session (not localStorage). */
 export interface AskForm {
   text: string;
-  hits: { query: string; items: SearchHit[]; loading?: boolean } | null;
+  hits: { query: string; items: SearchHit[]; loading?: boolean; failed?: boolean } | null;
 }
 
 export interface Waiting {

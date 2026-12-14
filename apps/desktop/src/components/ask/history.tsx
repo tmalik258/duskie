@@ -1,7 +1,8 @@
 "use client";
 
-// The history list under Ask: chats, agent sessions and live runs.
+// The history list under Ask: saved chats and Live runs.
 
+import { useState } from "react";
 import { setTab } from "@/lib/ask-tab";
 import { openChat } from "@/lib/store";
 import type { ChatSummary } from "@/lib/types";
@@ -19,7 +20,7 @@ interface HistoryRow {
   remove?: () => void;
 }
 
-/** Past chats and agent sessions, newest first, under Today / Yesterday / Earlier. */
+/** Past chats, newest first, under Today / Yesterday / Earlier. */
 export function historyRows(
   chats: ChatSummary[],
   kind: HistoryKind,
@@ -36,7 +37,7 @@ export function historyRows(
   for (const c of kind === "live" ? chats.filter((c) => c.live) : chats) {
     const at = Date.parse(c.updated) || 0;
     all.push({
-      id: `chat:${c.id}`,
+      id: c.id,
       group: day(at),
       title: c.title,
       meta: ago(c.updated),
@@ -65,6 +66,8 @@ export function HistoryList({
   onHover: (i: number) => void;
   onClear?: () => void;
 }) {
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const selection = JSON.stringify(rows.map((row) => row.id));
   if (rows.length === 0) return <p className="ak-group py-2">Nothing here yet.</p>;
   return (
     <ul className="ak-list" aria-label="History">
@@ -95,9 +98,27 @@ export function HistoryList({
       ))}
       {onClear && rows.some((r) => r.remove) && (
         <li className="flex justify-end pt-1">
-          <button type="button" className="chip" onClick={onClear}>
-            Clear chats
-          </button>
+          {confirming === selection ? (
+            <>
+              <button type="button" className="chip" onClick={() => setConfirming(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setConfirming(null);
+                  onClear();
+                }}
+              >
+                Delete {rows.length} shown {rows.length === 1 ? "chat" : "chats"} permanently
+              </button>
+            </>
+          ) : (
+            <button type="button" className="chip" onClick={() => setConfirming(selection)}>
+              Clear shown chats
+            </button>
+          )}
         </li>
       )}
     </ul>

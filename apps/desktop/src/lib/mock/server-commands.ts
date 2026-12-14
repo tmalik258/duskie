@@ -55,6 +55,5 @@ export const serverCommands: Record<string, (args: Record<string, unknown>) => u
       ),
     ),
   servers_remove: (a) => setServers(settings.v.directServers.filter((s) => s.id !== a.id)),
-  git_message_diff: () => ({ text: "diff --git a/src/app.ts b/src/app.ts", covered: 1, total: 1 }),
   mail_status: () => mailStatus.v,
 };
