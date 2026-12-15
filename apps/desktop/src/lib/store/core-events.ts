@@ -38,9 +38,11 @@ export function onActionResult(result: EventPayloads[typeof EVENTS.actionResult]
   reactToResult(lastResult, sounds);
 }
 
-export function onSuggestionLater(later: EventPayloads[typeof EVENTS.suggestionLater], sounds: boolean) {
-  // Everything that was waiting is dealt with: a small celebration.
-  const before = useDuskie.getState().later;
-  useDuskie.setState({ later });
-  if (before >= 2 && later === 0) setMood("celebrate", 3000, sounds ? "tada" : undefined);
+export function onSuggestionLater({ total, held, summary }: EventPayloads[typeof EVENTS.suggestionLater]) {
+  useDuskie.setState((s) => ({
+    later: total,
+    heldCount: held,
+    waitingSummary: summary,
+    laterRevision: s.laterRevision + 1,
+  }));
 }

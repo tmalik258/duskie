@@ -79,6 +79,10 @@ async fn handle(app: &AppHandle, mut event: Event) {
         }
         return;
     }
+    if event.kind == "browser.call" {
+        crate::attention_state::browser_call(app, &event.payload);
+        return;
+    }
     crate::activity::observe(app, &event);
     if event.kind == "browser.download" || event.kind == "file.download_progress" {
         return;
@@ -188,7 +192,15 @@ fn evaluate(app: &AppHandle, event: &Event) -> Option<duskie_skills::Proposal> {
         caps: exec.capabilities(),
         storage: &state.storage,
     };
-    lock(&state.engine).evaluate(event, &env, Instant::now())
+    let mut p = lock(&state.engine).evaluate(event, &env, Instant::now())?;
+    if p.skill_id == "notify.now" {
+        if event.payload["urgent"] != true {
+            p.priority = 50;
+        }
+        p.compact = event.payload["compact"] == true;
+        p.silent = event.payload["sound"] == false;
+    }
+    Some(p)
 }
 
 async fn store(app: &AppHandle, event: Event) {

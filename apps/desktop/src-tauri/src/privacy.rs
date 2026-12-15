@@ -41,7 +41,7 @@ pub fn denied(event: &Event, last_exe: &str, apps: &[String], sites: &[String]) 
         "window.focused" => app_denied(p["exe"].as_str().unwrap_or_default(), apps),
         // A copy belongs to the app it was made in.
         "clipboard.changed" => app_denied(last_exe, apps) || site_denied(url("text").trim(), sites),
-        "browser.download" => {
+        "browser.download" | "browser.call" => {
             let exe = match p["browser"].as_str().unwrap_or_default() {
                 "Chrome" => "chrome.exe",
                 "Edge" => "msedge.exe",
@@ -95,6 +95,16 @@ mod tests {
         assert!(!denied(&event, "", &[], &sites));
     }
 
+    #[test]
+    fn calls_respect_denied_browsers_and_sites() {
+        let e = ev(
+            "browser.call",
+            serde_json::json!({"browser":"Edge","url":"https://meet.google.com/"}),
+        );
+        assert!(denied(&e, "", &["msedge.exe".into()], &[]));
+        assert!(denied(&e, "", &[], &["meet.google.com".into()]));
+        assert!(!denied(&e, "", &[], &[]));
+    }
     #[test]
     fn drops_denied_apps_and_sites() {
         let apps = vec!["KeePassXC.exe".to_owned(), "slack".to_owned()];

@@ -26,6 +26,7 @@ pub const SENSOR_IDS: [&str; 10] = [
 ];
 
 pub struct AppState {
+    pub signals: Mutex<crate::attention_state::Signals>,
     pub settings: Mutex<Settings>,
     pub settings_path: PathBuf,
     pub storage: Arc<Mutex<Storage>>,
@@ -186,6 +187,7 @@ pub struct Later {
     pub at: chrono::DateTime<chrono::Utc>,
     /// It was shown and timed out, rather than held back.
     pub missed: bool,
+    pub reason: Option<&'static str>,
 }
 
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

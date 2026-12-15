@@ -94,7 +94,8 @@ export function shellGeom(opts: {
     width = SHELL_IDLE.width;
     height = SHELL_IDLE.height;
     radius = SHELL_IDLE.radius;
-    take = TAKE_A;
+    // Keep the 36px hover target and center the original 34px idle mascot.
+    take = { x: 1, y: 1, scale: 34 / SHELL_OS };
   }
 
   // Internal size stays --os (48); Take A / Ask only CSS-scale.

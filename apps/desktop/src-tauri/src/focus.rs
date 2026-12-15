@@ -144,44 +144,12 @@ pub fn stop(app: &AppHandle) -> String {
         EVENT,
         serde_json::json!({ "until": null, "ended": true, "held": f.held }),
     );
-    if !f.held.is_empty() {
-        offer_held(app, &f.held);
-    }
+    // The shared delivery queue rechecks other holds and produces one summary.
     match f.held.len() {
         0 => "Focus done. Nothing came in.".into(),
         1 => "Focus done. 1 thing waited for you.".into(),
         n => format!("Focus done. {n} things waited for you."),
     }
-}
-
-/// A card naming what waited, newest last. They also stay in "Saved for
-/// later" on the hover card.
-fn offer_held(app: &AppHandle, held: &[Held]) {
-    use duskie_skills::{Proposal, ProposedOption, Trust};
-    let mut lines: Vec<String> = held.iter().take(5).map(|h| h.title.clone()).collect();
-    if held.len() > 5 {
-        lines.push(format!("and {} more in Saved for later", held.len() - 5));
-    }
-    crate::suggestions::offer(
-        app,
-        Proposal {
-            compact: false,
-            silent: false,
-            skill_id: "focus.done".into(),
-            skill_ids: vec!["focus.done".into()],
-            title: "While you focused".into(),
-            detail: lines.join("\n"),
-            options: vec![ProposedOption {
-                label: "Got it".into(),
-                action: "noop".into(),
-                args: serde_json::json!({ "message": "OK" }),
-                skill_id: "focus.done".into(),
-            }],
-            trust: Trust::Suggest,
-            remember: None,
-            priority: 60,
-        },
-    );
 }
 
 fn emit(app: &AppHandle) {

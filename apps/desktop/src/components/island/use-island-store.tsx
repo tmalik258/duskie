@@ -18,22 +18,14 @@ export function useIslandStore() {
   const chatting = useDuskie((s) => s.chatId !== null);
   const voiceStatus = useDuskie((s) => s.voiceStatus);
   const online = useDuskie((s) => s.online);
-  const laterCount = useDuskie((s) => s.later);
-  // A newly held suggestion shows as a short notice, then the island rests.
-  const storeReady = useDuskie((s) => s.ready);
-  const [laterSeen, setLaterSeen] = useState<number | null>(null);
-  const [laterFresh, setLaterFresh] = useState(false);
-  if (storeReady && laterSeen === null) setLaterSeen(laterCount);
-  else if (laterSeen !== null && laterCount !== laterSeen) {
-    setLaterSeen(laterCount);
-    setLaterFresh(laterCount > laterSeen);
-  }
+  const heldCount = useDuskie((s) => s.heldCount);
+  const summary = useDuskie((s) => s.waitingSummary);
   useEffect(() => {
-    if (!laterFresh) return;
-    const t = setTimeout(() => setLaterFresh(false), 8000);
-    return () => clearTimeout(t);
-  }, [laterFresh]);
-  const later = laterFresh ? laterCount : 0;
+    if (!summary) return;
+    const timer = setTimeout(() => useDuskie.setState({ waitingSummary: null }), 8000);
+    return () => clearTimeout(timer);
+  }, [summary]);
+
   // Design: losing the connection only changes the pill; the card opens on a click.
   const [netOpen, setNetOpen] = useState(false);
   if (netOpen && online) setNetOpen(false);
@@ -57,7 +49,7 @@ export function useIslandStore() {
     return last.tool ? `${last.tool}...` : "Working...";
   });
   const out0 = { askPanel, askTab, asking, chatWorking };
-  const out1 = { chatting, justDone, later, mascot };
+  const out1 = { chatting, justDone, heldCount, summary, mascot };
   const out2 = { netShown, online, rawHover, ready, setNetOpen, settings };
   const out3 = { suggestion, updateActivity, updateNow, updateProgress, updateWorking, view, visible, voiceStatus };
   const out4 = { waiting };

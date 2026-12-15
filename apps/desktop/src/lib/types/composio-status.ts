@@ -70,6 +70,7 @@ export interface LaterItem {
   minutesAgo: number;
   /** Shown and timed out while you were away, not held back. */
   missed: boolean;
+  reason?: string | null;
 }
 
 export interface ChatSummary {

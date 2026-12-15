@@ -171,6 +171,13 @@ static MONEY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(payment (failed|declined)|card (declined|expired)|insufficient|overdue|chargeback|refund issued)")
         .expect("money")
 });
+fn time_sensitive(text: &str) -> bool {
+    static LIVE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(incoming call|is calling|starting now|meeting now|meeting is starting|approval required)\b").expect("live alerts")
+    });
+    LIVE.is_match(text)
+}
+
 static MEETING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(starts in|starting now|is starting|reminder:|meeting (in|now)|incoming call|is calling|missed call)")
         .expect("meeting")
@@ -256,7 +263,7 @@ pub fn sort(app: &str, title: &str, body: &str, s: &NotificationSettings) -> Sor
     if MONEY.is_match(&text) {
         return pick(Level::Now, "payment");
     }
-    if MEETING.is_match(&text) {
+    if time_sensitive(&text) || MEETING.is_match(&text) {
         return pick(Level::Now, "meeting or call");
     }
     if PROMO.is_match(&text) {
@@ -706,16 +713,16 @@ async fn take(app: &AppHandle, settings: &duskie_core::Settings, t: Toast, think
     if sorted.level == Level::Now && !paused {
         // Login codes are urgent; everything else goes through the profile
         // and the burst budget like mail does.
-        let urgent = item.code.is_some();
+        let urgent = item.code.is_some()
+            || sorted.share
+            || time_sensitive(&format!("{} {}", item.title, item.body));
         let level = if urgent {
             duskie_core::attention::Level::Urgent
         } else {
             duskie_core::attention::Level::Normal
         };
-        let ctx = duskie_core::attention::Context {
-            focus: crate::focus::active(),
-            ..Default::default()
-        };
+        // Apply focus/call holds after ranking so they remain deliverable.
+        let ctx = duskie_core::attention::Context::default();
         let Some(delivery) = crate::mail::routed(
             &item.source(),
             level,
@@ -730,6 +737,7 @@ async fn take(app: &AppHandle, settings: &duskie_core::Settings, t: Toast, think
             "notifications",
             json!({
                 "id": item.id,
+                "urgent": urgent,
                 "app": item.app,
                 "source": item.source(),
                 "title": item.title,
