@@ -31,14 +31,14 @@ Duskie lives in a small island at the top of your screen with an animated mascot
 - **Works without AI.** Rules handle the everyday moments. Add Claude Code, the Anthropic API, Codex or a local model through Ollama for answers, drafts and multi-step tasks.
 - **Yours to shape.** Switch skills on, off or to automatic, record your own shortcuts, and write your own skills in YAML.
 
-## What's new in v0.3.0
+## What's new in v0.3.1
 
-- **Ask is the main workspace.** Open it with Ctrl+Space for chat, quick commands, app and file search, and clipboard history. Open History or Settings from the same island.
-- **A larger mascot that animates at idle.** The face uses less rendering work and shows a still silhouette if graphics rendering is interrupted. The live face returns when rendering recovers.
-- **Lighter defaults.** Use push-to-talk from Ask. Wake-word listening, background AI ranking, and external coding alerts can be enabled separately.
-- **Fewer background jobs.** This release removes the managed Agents board, Repos tab, and automatic repository monitoring. Existing session files and worktrees are kept.
+- **Pick up where you left off.** Search in Ask without losing your query, attach multiple files, or filter History to Live conversations.
+- **Control what gets saved.** Turn off Live history to keep spoken exchanges out of saved chats. Review the number of matching chats before clearing them.
+- **Choose how Duskie works.** Adjust voice controls, record shortcuts, and turn individual skills on or off in Settings.
+- **Switch models when you hit a limit.** Ask shows which alternatives run on your PC and which send your chat out.
 
-See the [full changelog](CHANGELOG.md#030---2026-12-02).
+See the [full changelog](CHANGELOG.md#031---2026-12-15).
 
 ## Install
 
