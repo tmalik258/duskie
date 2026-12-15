@@ -543,9 +543,6 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()>
     Ok(())
 }
 
-/// Seeds from bundle, then downloads if the voice is still missing. Opens welcome
-/// once the voice can speak (used when onboarding is locked).
-
 /// Speaks `text` with the live runtime speaker, or a short-lived greeter.
 /// `started` gets the speaker and utterance ids before any
 /// audio is made, so its events can be told apart. False if nothing will be
@@ -734,8 +731,6 @@ pub fn welcome_greet(app: &AppHandle) {
     let step = lock(&app.state::<AppState>().settings).welcome_step;
     speak_welcome_step(app, step);
 }
-
-/// Turns voice on during onboarding so wake word and speaking work after setup.
 
 fn build(app: &AppHandle, key: Key, settings: &VoiceSettings) -> Runtime {
     let v = voice(app);
@@ -1720,7 +1715,6 @@ pub fn download(app: &AppHandle) -> Result<(), String> {
         );
         if let Some(ref err) = failure {
             log::warn!("voice models: {err}");
-        } else {
         }
         refresh(&app);
         emit_state(&app);

@@ -403,9 +403,6 @@ async fn run_tool(app: &AppHandle, chat_id: &str, name: &str, args: &Value) -> O
     })
 }
 
-/// Runs PC work off the async runtime; errors read as text for the model.
-/// The git and github tools' reads, as text for the model.
-
 /// Crash records with their likely causes and fixes, as text for the model.
 fn doctor_report(app: Option<&str>) -> Result<String, duskie_actions::ActionError> {
     use duskie_actions::doctor;

@@ -903,8 +903,6 @@ pub fn from_claude_config(claude_json: &str) -> Option<(String, BTreeMap<String,
     })
 }
 
-/// A file with the chat so far, for Claude Code to pick up.
-
 pub const CHANGED_EVENT: &str = "composio://changed";
 const CONNECT_WAIT: Duration = Duration::from_secs(5 * 60);
 
