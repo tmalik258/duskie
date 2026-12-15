@@ -5,8 +5,8 @@
 <h1 align="center">Duskie</h1>
 
 <p align="center">
-  An open-source desktop companion for Windows.<br>
-  Find apps and files, take quick desktop actions, and use AI when you choose.
+  Duskie is a free, open-source desktop companion for Windows 10 and 11.<br>
+  Press <kbd>Ctrl</kbd>+<kbd>Space</kbd> to find apps and files, reuse copied text, or run a quick action. Duskie lives in a small island at the top of your screen, and its everyday features work with AI turned off.
 </p>
 
 <p align="center">
@@ -63,6 +63,7 @@ Updates come to the island on their own (Settings > Home > Tell me about new ver
 
 ## Things to try
 
+- **Revisit clipboard history.** Press **Ctrl+Alt+V**, or open Ask with **Ctrl+Space**, type `/clipboard`, and select **Clipboard history**. Type to filter recent copied text, then click an entry or press **Enter** to copy it again. Duskie keeps detected secrets out of history.
 - **Download a file.** The moment it finishes, the island offers Open, Show in folder, Copy file, and conversions that fit the file (images to WebP, PNG or JPG; videos to MP4 or MP3; Office files to PDF; archives extracted) when ffmpeg, ImageMagick, LibreOffice or tar are installed.
 - **Start a dev server** (`pnpm dev`, `uvicorn`, `python -m http.server`, also from WSL). Within a second it offers Chrome, Incognito, Zen, Edge, Firefox or your default browser, and FastAPI docs for Python servers. The browser you pick moves to the front next time.
 - **Copy an `EADDRINUSE` error.** It offers to free the port.
@@ -200,7 +201,7 @@ assets/                  app icon, README mascot, and social preview
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), which also covers writing your own skills. How the app is built, and the rules every change keeps, are in [docs/architecture.md](docs/architecture.md).
+Want to help improve Duskie? Start with the [contributing guide](CONTRIBUTING.md) or pick up a [good first issue](https://github.com/tmalik258/duskie/labels/good%20first%20issue). Bug reports, ideas and pull requests are welcome. See [the architecture guide](docs/architecture.md) for how the app is built.
 
 ## License
 
