@@ -684,7 +684,7 @@ fn score_mail(
 fn handle(app: &AppHandle, mail: &Mail) {
     let settings = lock(&app.state::<AppState>().settings).clone();
     let n = &settings.notifications;
-    if !n.enabled || settings.pause.is_active(chrono::Utc::now()) {
+    if !n.enabled {
         return;
     }
     let (signal, scored) = score_mail(mail, n);
@@ -794,6 +794,10 @@ pub fn start(app: &AppHandle) {
         let mut failures = 0u32;
         let mut active = false;
         loop {
+            if crate::state::is_paused(&app) {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                continue;
+            }
             if source.is_none() {
                 let imap = {
                     let n = lock(&app.state::<AppState>().settings)

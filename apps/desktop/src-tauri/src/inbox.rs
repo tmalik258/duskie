@@ -556,6 +556,10 @@ pub fn start(app: &AppHandle) {
                 last = None;
                 continue;
             }
+            // Leave the cursor in place. Resume from the last checked toast.
+            if settings.pause.is_active(chrono::Utc::now()) {
+                continue;
+            }
             // Nothing changed on disk: nothing new to read (and no copy of
             // a locked database to make).
             let now_stamp = toasts::stamp(&path);
@@ -695,13 +699,19 @@ async fn take(app: &AppHandle, settings: &duskie_core::Settings, t: Toast, think
             i.vectors.retain(|id, _| keep.contains(id));
         }
     }
+    // The normal ten-minute digest must not collapse multiple pending
+    // deliveries into one or delay release after a short work break.
+    let hold_individually = sorted.level == Level::Soon
+        && crate::attention_state::Context::current(app)
+            .hold(false)
+            .is_some();
     {
         let mut i = inbox();
         if sorted.level != Level::Never {
             i.items.push_front(item.clone());
             i.items.truncate(KEEP);
         }
-        if sorted.level == Level::Soon {
+        if sorted.level == Level::Soon && !hold_individually {
             i.pending.push(item.clone());
         }
     }
@@ -709,13 +719,18 @@ async fn take(app: &AppHandle, settings: &duskie_core::Settings, t: Toast, think
     if sorted.level != Level::Never {
         crate::recipes::on_notification(app, item.id, &item.app, &item.title, &item.body);
     }
-    let paused = settings.pause.is_active(chrono::Utc::now());
-    if sorted.level == Level::Now && !paused {
+    if hold_individually {
+        publish_soon(app, std::slice::from_ref(&item));
+    }
+    if sorted.level == Level::Now {
         // Login codes are urgent; everything else goes through the profile
         // and the burst budget like mail does.
         let urgent = item.code.is_some()
             || sorted.share
             || time_sensitive(&format!("{} {}", item.title, item.body));
+        if urgent && chrono::Utc::now() - t.arrived >= chrono::Duration::minutes(2) {
+            return;
+        }
         let level = if urgent {
             duskie_core::attention::Level::Urgent
         } else {
@@ -777,7 +792,11 @@ fn flush_soon(app: &AppHandle, settings: &duskie_core::Settings) {
         i.last_soon = Some(Instant::now());
         std::mem::take(&mut i.pending)
     };
-    let (count_text, summary) = digest(&pending);
+    publish_soon(app, &pending);
+}
+
+fn publish_soon(app: &AppHandle, pending: &[Item]) {
+    let (count_text, summary) = digest(pending);
     let first_app = pending.first().map(|i| i.app.clone()).unwrap_or_default();
     app.state::<AppState>().bus.publish(Event::new(
         SOON_EVENT,
@@ -1050,6 +1069,21 @@ mod tests {
 
     fn s() -> NotificationSettings {
         NotificationSettings::default()
+    }
+
+    #[test]
+    fn time_sensitive_alerts_exclude_old_calls_and_advance_reminders() {
+        for text in [
+            "Incoming call",
+            "Alex is calling",
+            "Meeting starting now",
+            "Approval required",
+        ] {
+            assert!(time_sensitive(text));
+        }
+        for text in ["Missed call", "Meeting in 30 minutes", "Download complete"] {
+            assert!(!time_sensitive(text));
+        }
     }
 
     #[test]
