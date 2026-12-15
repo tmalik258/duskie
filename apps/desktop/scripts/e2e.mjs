@@ -237,7 +237,22 @@ try {
       5000,
     );
     const missing = [];
-    for (const label of ["General", "Appearance", "Sounds", "Notifications", "AI models", "Voice", "Apps", "Memory", "Shortcuts", "Storage", "Privacy", "Skills", "Updates", "Setup"]) {
+    for (const label of [
+      "General",
+      "Appearance",
+      "Sounds",
+      "Notifications",
+      "AI models",
+      "Voice",
+      "Apps",
+      "Memory",
+      "Shortcuts",
+      "Storage",
+      "Privacy",
+      "Skills",
+      "Updates",
+      "Setup",
+    ]) {
       if (!(await clickText(label))) {
         missing.push(label);
         continue;
