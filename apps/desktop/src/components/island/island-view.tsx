@@ -133,7 +133,7 @@ export function IslandView(c: IslandStore & IslandWork & IslandHover & IslandFac
           style={{ originX: 0, originY: 0 }}
         >
           <span className="dk-orb" data-face={haloFace(mascot)}>
-            <span className="dk-halo" />
+            {!layout.geom.bare && <span className="dk-halo" />}
             <Creature
               state={chatting && mascot === "idle" ? "working" : mascot}
               face={chatting && mascot === "idle" ? null : face}
