@@ -81,7 +81,7 @@ const hover = (p) => p.mouse.move(380, 25, { steps: 4 });
 const ask = async (p) => {
   await hover(p);
   await p.waitForTimeout(800);
-  await p.getByRole("button", { name: /Ask Duskie/ }).click();
+  await p.getByRole("button", { name: "Ask", exact: true }).click();
 };
 
 for (const color of colors) {

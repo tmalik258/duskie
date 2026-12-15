@@ -1,9 +1,10 @@
 # Releasing
 
-1. Bump the version in all three places:
+1. Bump the version in all four places:
    - `Cargo.toml` (`[workspace.package] version`)
    - `apps/desktop/src-tauri/tauri.conf.json` (`version`)
    - `apps/desktop/package.json` (`version`)
+   - `apps/extension/manifest.json` (version)
 2. In `CHANGELOG.md`, move the entries under Unreleased to a new version heading with today's date, and add its compare link at the bottom.
    Check that the entries cover the release's features, improvements and fixes, remove outdated behavior and shortcuts, and update the release highlights in `README.md`.
    Refresh `Cargo.lock` so every workspace package has the release version.
@@ -18,8 +19,8 @@ DUSKIE_EVAL_MODEL=qwen3:4b cargo test -p duskie-desktop eval -- --ignored --noca
 4. Commit, then tag and push:
 
 ```bash
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.3.1
+git push origin v0.3.1
 ```
 
 5. The Release workflow builds the NSIS and MSI installers on Windows and attaches them to a draft release with generated notes. Review the draft on GitHub and publish it.

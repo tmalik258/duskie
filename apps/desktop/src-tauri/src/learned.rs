@@ -183,6 +183,8 @@ pub fn weekly_card(items: &[Learned]) -> Option<duskie_skills::Proposal> {
         skill_id: WEEKLY_SKILL.into(),
     };
     Some(Proposal {
+        compact: false,
+        silent: false,
         skill_id: WEEKLY_SKILL.into(),
         skill_ids: vec![WEEKLY_SKILL.into()],
         title: "What I learned about you this week".into(),

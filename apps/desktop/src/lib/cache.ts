@@ -2,7 +2,7 @@
 
 // Stale-while-revalidate for data the island shows: the last answer paints
 // at once (kept in memory and in localStorage). Remounts reuse that cache
-// without fetching again — Hide then open welcome must not look like
+// without fetching again, Hide then open welcome must not look like
 // "Check again". An explicit refresh() (Check again, after a Run) fetches
 // in the background and only marks busy when nothing was on screen yet,
 // or when the caller asks for it.
@@ -14,7 +14,9 @@ const PREFIX = "sidekick:cache:";
 const subscribers = new Map<string, Set<(json: string) => void>>();
 const pending = new Map<string, Promise<unknown>>();
 
-function loadOnce<T>(key: string, load: () => Promise<T>): Promise<T> {
+/** One request per key at a time: callers asking while it runs share it. Keys
+ * from different caches never clash (git keys start with "git\0"). */
+export function loadOnce<T>(key: string, load: () => Promise<T>): Promise<T> {
   const active = pending.get(key);
   if (active) return active as Promise<T>;
   const request = Promise.resolve().then(load);
@@ -59,7 +61,7 @@ function writeJson(key: string, json: string) {
   for (const notify of subscribers.get(key) ?? []) notify(json);
 }
 
-/** Load into the cache if empty — e.g. while welcome speech plays on the prior step. */
+/** Load into the cache if empty, e.g. while welcome speech plays on the prior step. */
 export function prefetch<T>(key: string, load: () => Promise<T>): void {
   if (readJson(key) !== null) return;
   void loadOnce(key, load)

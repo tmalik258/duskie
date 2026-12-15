@@ -38,17 +38,17 @@ pub const DEFAULT_VOICE: &str = "f4";
 /// switching voices is obvious, not the same clip on loop.
 pub fn test_line(voice: &str) -> &'static str {
     match voice {
-        "f1" => "This is Female 1 — clear, steady, and easy to follow.",
-        "f2" => "Hey! Female 2 here — lively, bright, and ready to jump in.",
+        "f1" => "This is Female 1: clear, steady, and easy to follow.",
+        "f2" => "Hey! Female 2 here, lively, bright, and ready to jump in.",
         "f3" => "Hello from Female 3. A calm voice for everyday questions.",
-        "f4" => "Hi — Female 4, bright and upbeat when you need a quick answer.",
-        "f5" => "Hi, I'm Duskie. Female 5 is warm — say hey Duskie anytime.",
-        "m1" => "Hello. Male 1 speaking — straightforward and clear.",
-        "m2" => "Hey there. Male 2 — deep, lively, and easy on the ears.",
-        "m3" => "Hi. Male 3 here — a solid everyday voice for Duskie.",
-        "m4" => "Hello. Male 4 — calm and measured when things get busy.",
-        "m5" => "Hi. Male 5 — deep and steady for longer answers.",
-        _ => "Hi, I'm Duskie. Say hey Duskie whenever you need me.",
+        "f4" => "Hi, Female 4, bright and upbeat when you need a quick answer.",
+        "f5" => "Hi, I'm Duskie. Female 5 is warm. Just say Duskie anytime.",
+        "m1" => "Hello. Male 1 speaking, straightforward and clear.",
+        "m2" => "Hey there. Male 2: deep, lively, and easy on the ears.",
+        "m3" => "Hi. Male 3 here, a solid everyday voice for Duskie.",
+        "m4" => "Hello. Male 4: calm and measured when things get busy.",
+        "m5" => "Hi. Male 5: deep and steady for longer answers.",
+        _ => "Hi, I'm Duskie. Say Duskie whenever you need me.",
     }
 }
 
@@ -104,8 +104,7 @@ pub fn synthesize(tts: &OfflineTts, text: &str, sid: i32, speed: f32) -> Option<
         )])),
         ..Default::default()
     };
-    let text = text.replace('\0', "");
-    let audio = tts.generate_with_config(&text, &config, None::<fn(&[f32], f32) -> bool>)?;
+    let audio = tts.generate_with_config(text, &config, None::<fn(&[f32], f32) -> bool>)?;
     let rate = u32::try_from(audio.sample_rate()).ok()?;
     let samples = audio.samples().to_vec();
     (!samples.is_empty()).then_some((samples, rate))
@@ -115,7 +114,11 @@ pub fn synthesize(tts: &OfflineTts, text: &str, sid: i32, speed: f32) -> Option<
 /// model breathes without saying "dot". Pieces stay short so the next synth
 /// finishes before the speaker queue runs dry.
 pub fn respell(text: &str) -> String {
-    tts_punctuation(text)
+    // Models often emit curly quotes; Supertonic is happier with ASCII.
+    let text = text
+        .replace(['\u{2018}', '\u{2019}', '\u{201A}', '\u{2032}'], "'")
+        .replace(['\u{201C}', '\u{201D}', '\u{201E}', '\u{2033}'], "\"");
+    tts_punctuation(&text)
 }
 
 /// `. ` / `! ` / `? ` → `, ` so Supertonic does not say "dot"; trailing
@@ -145,7 +148,7 @@ fn tts_punctuation(text: &str) -> String {
     out
 }
 
-/// Almost no injected silence between pieces — joins already reset prosody,
+/// Almost no injected silence between pieces, joins already reset prosody,
 /// and extra quiet made every cut feel like a stall. A tiny breath only after
 /// a full stop.
 fn pause_after(text: &str) -> f32 {
@@ -261,6 +264,7 @@ impl Speaker {
                     }
                     let text = speakable(line);
                     if !text.is_empty() {
+                        log::info!("voice: saying {text:?}");
                         speak_one(
                             &tts,
                             &out,
@@ -398,7 +402,10 @@ fn speak_one(
             let length = Duration::from_secs_f64(words as f64 / f64::from(rate));
             queued(text.to_owned(), starts_in, length);
         }
-        Some(_) => {}
+        Some(_) => {
+            // Wake or barge cleared the utterance during synth - nothing plays.
+            log::info!("voice: dropped {text:?} (stopped while synthesizing)");
+        }
         None => log::warn!("voice: no audio for {text:?}"),
     }
 }

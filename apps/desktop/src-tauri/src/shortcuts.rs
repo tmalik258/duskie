@@ -55,9 +55,9 @@ pub fn register_all(app: &AppHandle) -> Vec<String> {
             if event.state == ShortcutState::Pressed {
                 let app = app.clone();
                 let action = action.clone();
-                // Ask must run in order with window focus; other actions
+                // Ask and Settings must run in order with window focus; other actions
                 // may re-register keys and stay off the handler thread.
-                if action == "ask" {
+                if action == "ask" || action == "settings" {
                     run(&app, &action);
                 } else {
                     tauri::async_runtime::spawn(async move { run(&app, &action) });
@@ -125,13 +125,7 @@ fn run(app: &AppHandle, action: &str) {
                 ..Default::default()
             },
         ),
-        "settings" => ask::open(
-            app,
-            ask::Open {
-                view: Some("settings"),
-                ..Default::default()
-            },
-        ),
+        "settings" => ask::toggle_settings(app),
         "focus" => {
             if crate::focus::active() {
                 crate::focus::stop(app);

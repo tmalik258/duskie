@@ -1,5 +1,5 @@
 //! Ask mode: the island itself grows into a panel for commands
-//! and chat. Ctrl+Space opens Ask; Ctrl+Shift+Space opens Agents. Esc or
+//! and chat. Ctrl+Space opens Ask; Ctrl+Alt+Comma toggles Settings. Esc or
 //! clicking anywhere else closes it. Until onboarding is finished, the island
 //! stays locked on welcome: blur, Esc and the Ask shortcut cannot dismiss it
 //! for good. Hide parks it (other apps stay usable); hovering the island
@@ -38,7 +38,7 @@ static BLUR_GEN: AtomicU64 = AtomicU64::new(0);
 static KEEP_ON_BLUR: AtomicBool = AtomicBool::new(false);
 /// User hid welcome for now; hover (or Ask shortcut) brings it back.
 static WELCOME_DEFERRED: AtomicBool = AtomicBool::new(false);
-/// Last panel tab the open shortcuts asked for ("ask" / "agents").
+/// Last panel tab the open shortcuts asked for ("ask" / "settings").
 static PANEL_TAB: Mutex<Option<&'static str>> = Mutex::new(None);
 /// Monotonic id for each open; close carries the same id so the UI can drop
 /// stale events when shortcuts fire faster than the webview applies them.
@@ -183,6 +183,10 @@ pub fn toggle(app: &AppHandle) {
     toggle_tab(app, "ask");
 }
 
+pub fn toggle_settings(app: &AppHandle) {
+    toggle_tab(app, "settings");
+}
+
 fn panel_tab() -> Option<&'static str> {
     PANEL_TAB.lock().ok().and_then(|t| *t)
 }
@@ -206,7 +210,8 @@ fn toggle_tab(app: &AppHandle, tab: &'static str) {
     open_impl(
         app,
         Open {
-            tab: Some(tab),
+            view: (tab == "settings").then_some("settings"),
+            tab: (tab == "ask").then_some("ask"),
             ..Default::default()
         },
     );
@@ -304,7 +309,11 @@ fn open_impl(app: &AppHandle, mut open: Open) {
     open.sent_at = chrono::Utc::now().timestamp_millis();
     open.panel_gen = PANEL_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     if let Ok(mut t) = PANEL_TAB.lock() {
-        *t = open.tab.or(Some("ask"));
+        *t = if open.view == Some("settings") {
+            Some("settings")
+        } else {
+            open.tab.or(Some("ask"))
+        };
     }
     KEEP_ON_BLUR.store(sticky_welcome(open.view), Ordering::SeqCst);
     let state = app.state::<AppState>();

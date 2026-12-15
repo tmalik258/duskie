@@ -27,6 +27,9 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 webpki-roots = "0.26"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 regex = "1"
+base64 = "0.22"
+listeners = "0.6"
+active-win-pos-rs = "0.11"
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -38,7 +41,7 @@ duskie-sensors.workspace = true
 duskie-layout.workspace = true
 duskie-skills.workspace = true
 duskie-voice.workspace = true
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-log = "2"

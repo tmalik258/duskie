@@ -1,4 +1,4 @@
-//! Ask: chats, answers, proposals and the agents behind them.
+//! Ask chats, answers and proposals.
 
 use super::*;
 
@@ -115,7 +115,7 @@ pub async fn ai_open_link(app: AppHandle, target: String) -> CmdResult<String> {
 pub async fn chats_list(app: AppHandle) -> CmdResult<Vec<duskie_core::ChatSummary>> {
     tauri::async_runtime::spawn_blocking(move || {
         lock(&app.state::<AppState>().storage)
-            .recent_chats(30)
+            .recent_chats(u32::MAX)
             .map_err(|e| e.to_string())
     })
     .await
@@ -174,10 +174,20 @@ pub async fn chat_save(
 
 #[tauri::command]
 pub async fn chat_delete(app: AppHandle, id: String) -> CmdResult<()> {
+    chats_delete(app, vec![id]).await
+}
+
+#[tauri::command]
+pub async fn chats_delete(app: AppHandle, ids: Vec<String>) -> CmdResult<()> {
     off_ui(move || {
-        lock(&app.state::<AppState>().storage)
-            .delete_chat(&id)
-            .map_err(|e| e.to_string())
+        let state = app.state::<AppState>();
+        let removed = lock(&state.storage)
+            .delete_chats(&ids)
+            .map_err(|e| e.to_string())?;
+        if !removed.is_empty() {
+            super::attach::clean_uploads(&app, &removed);
+        }
+        Ok(())
     })
     .await?
 }

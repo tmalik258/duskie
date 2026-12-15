@@ -4,6 +4,23 @@ All notable changes to Duskie are listed here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-15
+
+### Changed
+
+- Open Ask with Ctrl+Space to search, attach multiple files or revisit a chat. Search keeps your query visible while results load.
+- Filter chat history to Live conversations. Clearing a filtered list asks for confirmation and deletes only the conversations shown.
+- Settings brings back voice controls, shortcut recording and switches for individual library skills. Voice starts on demand.
+- When a model reaches its limit, Ask offers available alternatives and shows which ones send the chat off your PC.
+
+### Fixed
+
+- Turning off Live history keeps spoken exchanges out of later saved chats. Late answers no longer bring back deleted conversations.
+- A failed search now shows an error. Results from canceled searches no longer replace newer results.
+- Settings saves run in order, and rejected changes roll back. Reimporting a disabled skill keeps it disabled.
+- Ask clears draft attachments when switching chats and cleans up unused attachment files. Saved previews use Duskie storage.
+- Removed shortcuts and prompts for Agents and repository monitoring from the standalone interface.
+
 ## [0.3.0] - 2026-12-02
 
 ### Changed
@@ -288,7 +305,8 @@ The first public release.
 - Update checks once a day. A small sign on the island shows a waiting update; installs are checked against SHA256SUMS.txt and only run after your click.
 - History with Undo for files Sidekick creates (24 hours).
 
-[Unreleased]: https://github.com/tmalik258/duskie/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/tmalik258/duskie/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/tmalik258/duskie/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/tmalik258/duskie/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/tmalik258/duskie/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/tmalik258/duskie/compare/v0.2.0...v0.2.1

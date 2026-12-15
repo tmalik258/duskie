@@ -17,26 +17,50 @@ use crate::state::{AppState, HitRect, Suggestion, executor, gate_state, lock};
 use crate::suggestions;
 use crate::windows;
 
+mod attach;
 mod attention;
 mod chat;
 mod cloud;
 mod data;
-mod diag;
+pub(crate) mod diag;
+mod library;
 mod mcp;
 mod notify;
-mod servers;
+pub(crate) mod servers;
 mod setup;
+mod sound;
 mod voice;
+pub use attach::*;
 pub use attention::*;
 pub use chat::*;
 pub use cloud::*;
 pub use data::*;
 pub use diag::*;
+pub use library::*;
 pub use mcp::*;
 pub use notify::*;
 pub use servers::*;
 pub use setup::*;
+pub use sound::*;
 pub use voice::*;
+
+#[tauri::command]
+pub fn gpu_memory() -> Option<u64> {
+    duskie_sensors::graphics_memory().map(|b| b / (1 << 20))
+}
+
+#[tauri::command]
+pub fn limits_paused() -> Vec<duskie_ai::limit::LimitState> {
+    duskie_ai::limit::paused()
+}
+
+#[tauri::command]
+pub async fn island_width(app: AppHandle, width: f64) -> CmdResult<()> {
+    if let Some(w) = app.get_webview_window(crate::island::LABEL) {
+        crate::island::set_width(&w, width).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
 
 pub const SETTINGS_CHANGED: &str = "settings://changed";
 

@@ -333,6 +333,8 @@ async fn call(app: &AppHandle, name: &str, args: &Value) -> Value {
             crate::suggestions::offer(
                 app,
                 Proposal {
+                    compact: false,
+                    silent: false,
                     skill_id: "mcp.notify".into(),
                     skill_ids: vec!["mcp.notify".into()],
                     title,
