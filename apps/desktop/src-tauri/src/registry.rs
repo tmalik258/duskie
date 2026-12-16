@@ -265,7 +265,7 @@ fn execute(dir: &Path, item: Pending) -> R<Value> {
         .filter(|p| plan.before.get(*p) != plan.after.get(*p))
         .count();
     Ok(
-        json!({"message":format!("Verified {changed} changed keys. {} conflicts skipped. Backup saved.",if plan.overwrite{0}else{plan.conflicts.len()})}),
+        json!({"message":format!("Verified {changed} changed keys. {} conflicts skipped. Backup saved.",plan.conflicts.iter().filter(|c|!plan.overwrite||c.ends_with("Skipped.")).count())}),
     )
 }
 fn request(dir: &Path, q: Request) -> R<Value> {

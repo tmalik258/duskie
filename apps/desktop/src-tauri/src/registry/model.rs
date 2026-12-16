@@ -62,7 +62,9 @@ impl Data {
             1 | 2 | 7 => {
                 let words: Vec<_> = self
                     .bytes
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|x| u16::from_le_bytes([x[0], x[1]]))
                     .collect();
                 let text = String::from_utf16_lossy(&words);
@@ -318,6 +320,30 @@ impl Plan {
                 && !desired.keys().any(|p| p.starts_with(&format!("{path}\\")))
             {
                 desired.remove(path);
+            }
+        }
+        // Keep the destination copy if the original cannot be recovered in
+        // full. Removing it would lose the only live copy of a skipped value.
+        if self.action == "move" && self.scope.roots.len() == 2 {
+            let source = &self.scope.roots[0];
+            let target = &self.scope.roots[1];
+            let under = |p: &str, root: &str| p == root || p.starts_with(&format!("{root}\\"));
+            let missing = self
+                .before
+                .iter()
+                .filter(|(p, _)| under(p, source))
+                .any(|(p, old)| {
+                    desired.get(p).is_none_or(|live| {
+                        old.values
+                            .iter()
+                            .any(|(n, v)| live.values.get(&key_name(live, n)) != Some(v))
+                    })
+                });
+            if missing {
+                for (p, node) in current.iter().filter(|(p, _)| under(p, target)) {
+                    desired.insert(p.clone(), node.clone());
+                }
+                conflicts.push("Move destination retained because some original values could not be restored. Skipped.".into());
             }
         }
         Ok(Self {

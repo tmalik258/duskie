@@ -353,3 +353,22 @@ fn preset_scope_and_model_values_agree() {
     assert!(!supported("Hidden", 0));
     assert!(supported("Hidden", 2));
 }
+
+#[test]
+fn incomplete_move_undo_keeps_the_destination_copy() {
+    let dst = r"HKCU\Software\Duskie\Other";
+    let mut q = value(PATH);
+    q.op = "move".into();
+    q.to = dst.into();
+    let plan = Plan::edit(
+        &q,
+        Scope::from_request(&q).unwrap(),
+        Tree::from([(PATH.into(), node(10))]),
+    )
+    .unwrap();
+    let mut current = plan.after.clone();
+    current.insert(PATH.into(), node(99));
+    let safe = plan.restore(current.clone(), false).unwrap();
+    assert_eq!(safe.after, current);
+    assert_eq!(plan.restore(current, true).unwrap().after, plan.before);
+}
