@@ -41,7 +41,7 @@ export function CompactTrailing({
   offline: boolean;
   waiting: string | null;
 }) {
-  const later = useDuskie((s) => s.later);
+  const later = useDuskie((s) => s.heldCount);
   if (waiting) {
     return (
       <motion.div

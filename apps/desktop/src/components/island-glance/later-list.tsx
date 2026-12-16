@@ -18,13 +18,13 @@ export function LaterList() {
   const count = useDuskie((s) => s.later);
   const { data, refresh } = useCached<LaterItem[]>("later-list", api.laterList);
   const [all, setAll] = useState(false);
-  // The count changes when one is added, opened or cleared.
+  const revision = useDuskie((s) => s.laterRevision);
   useEffect(() => {
-    if (count > 0) void refresh().catch(() => undefined);
-  }, [count, refresh]);
+    if (count > 0 || revision > 0) void refresh().catch(() => undefined);
+  }, [count, refresh, revision]);
   const items = count > 0 ? (data ?? []) : [];
   if (items.length === 0) return null;
-  const missed = items.some((l) => l.missed);
+
   const shown = all ? items : items.slice(0, LATER_SHOWN);
   return (
     <div
@@ -35,7 +35,7 @@ export function LaterList() {
       }}
     >
       <div className="rd-sec">
-        <span>{missed ? "You missed" : "Saved for later"}</span>
+        <span>Notifications</span>
         <span className="flex items-center gap-3">
           {all && (
             <button type="button" onClick={() => setAll(false)} className="chip rd-gfoot-btn">
@@ -66,7 +66,9 @@ export function LaterList() {
               {l.title}
               {l.detail && <span className="text-(--ink-3)"> {l.detail}</span>}
             </span>
-            <span className="r">{ago(l.minutesAgo)}</span>
+            <span className="r">
+              {l.missed ? "Missed" : (l.reason ?? "Saved")} · {ago(l.minutesAgo)}
+            </span>
             <button
               type="button"
               className="rx"

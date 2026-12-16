@@ -133,7 +133,7 @@ export function IslandView(c: IslandStore & IslandWork & IslandHover & IslandFac
           style={{ originX: 0, originY: 0 }}
         >
           <span className="dk-orb" data-face={haloFace(mascot)}>
-            <span className="dk-halo" />
+            {!layout.geom.bare && <span className="dk-halo" />}
             <Creature
               state={chatting && mascot === "idle" ? "working" : mascot}
               face={chatting && mascot === "idle" ? null : face}
@@ -147,6 +147,16 @@ export function IslandView(c: IslandStore & IslandWork & IslandHover & IslandFac
             />
           </span>
         </motion.div>
+        {layout.geom.bare && c.heldCount > 0 && !c.paused && (
+          <span
+            className="pointer-events-none absolute top-0 left-7 z-10 rounded-full bg-zinc-800 px-1 text-center text-[10px] font-semibold leading-4 text-white tabular-nums"
+            style={{ minWidth: 16 }}
+            role="img"
+            aria-label={String(c.heldCount) + " notifications waiting"}
+          >
+            {c.heldCount}
+          </span>
+        )}
         <AnimatePresence initial={false}></AnimatePresence>
       </div>
     </motion.div>

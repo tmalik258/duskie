@@ -40,6 +40,13 @@ Open **Ask → Windows Registry** to inspect a value, preview a change or open *
 - **Protection.** Credential stores and known secrets are blocked. Windows security, startup, boot and recovery targets are protected. Driver and service edits are limited to bounded TCP, DNS, file-sharing and time settings. Unsupported types, links, volatile keys, nonstandard permissions, ambiguous names and oversized branches can block an operation. The limits include 128 keys and a 1 MiB data budget. Avoid entering secrets, including in binary data. Generic shell checks are not a sandbox for arbitrary external programs.
 - **Recovery.** Duskie encrypts backups for this Windows user under the local app data folder in Duskie/RegistryHistory. These files are separate from chat history. Keep backups for 30 days or pin them indefinitely. Unpinning an expired backup removes it. Undo shows the proposed result, preserves newer entries and asks for separate confirmation before replacing conflicts. Changes with unverified outcomes cannot be undone automatically.
 
+## What's new in v0.3.2
+
+- The idle mascot is 34 px again, with no background glow. Opening the island, Ask or Settings brings the gradient back.
+- Duskie waits for about 10 seconds of sustained interaction before holding routine alerts. Only pending deliveries count beside the mascot. After 15 seconds without meaningful input, one alert appears normally or several appear together. Hover for details.
+- Windows counts input events locally without identifying keys. Casual scrolling, pointer movement and calendar entries alone do not trigger a hold. Call detection looks for supported in-call buttons in desktop apps and paired browsers. Localized, hidden or unavailable controls can mean missed calls. No audio is recorded for this check.
+- Time-sensitive alerts can interrupt active work. Focus, fullscreen and detected calls keep them silent. Pause stops alerts and sensing.
+
 ## What's new in v0.3.1
 
 - **Pick up where you left off.** Search in Ask without losing your query, attach multiple files, or filter History to Live conversations.

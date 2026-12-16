@@ -104,7 +104,7 @@ export interface EventPayloads {
   [EVENTS.voiceSaying]: { text: string; startsInMs: number; ms: number };
   [EVENTS.agentEvent]: { session: string; kind: string } & Record<string, unknown>;
   [EVENTS.voiceDownload]: VoiceDownload;
-  [EVENTS.suggestionLater]: number;
+  [EVENTS.suggestionLater]: { total: number; held: number; summary: string | null };
   [EVENTS.composioChanged]: { ok: boolean; message: string };
   [EVENTS.browsersChanged]: null;
   [EVENTS.guideKey]: number;

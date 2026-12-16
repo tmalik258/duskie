@@ -106,15 +106,15 @@ export const connectCommands: Record<string, (args: Record<string, unknown>) => 
   later_list: () => laterItems.v,
   later_open: (a) => {
     laterItems.v = laterItems.v.filter((l) => l.id !== a.id);
-    emit("suggestion://later", laterItems.v.length);
+    emit("suggestion://later", { total: laterItems.v.length, held: 0, summary: null });
   },
   later_clear: () => {
     laterItems.v = [];
-    emit("suggestion://later", 0);
+    emit("suggestion://later", { total: 0, held: 0, summary: null });
   },
   later_dismiss: (a) => {
     laterItems.v = laterItems.v.filter((l) => l.id !== a.id);
-    emit("suggestion://later", laterItems.v.length);
+    emit("suggestion://later", { total: laterItems.v.length, held: 0, summary: null });
   },
   skill_unmute: () => undefined,
 };

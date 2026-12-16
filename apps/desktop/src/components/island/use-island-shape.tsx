@@ -21,7 +21,7 @@ export type IslandShape = ReturnType<typeof useIslandShape>;
 export function useIslandShape(c: IslandStore & IslandWork & IslandHover & IslandFace) {
   const { activityNow, askTab, asking } = c;
   const { bare, bump, busy, contentHeight, displayedActivity, donePill } = c;
-  const { doneUndo, expanded, focusLeft, focusUntil, fullVoice, guiding, hearing, hovered, later } = c;
+  const { doneUndo, expanded, focusLeft, focusUntil, fullVoice, guiding, hearing, hovered, summary } = c;
   const { live, liveActivities, mascot, meetingSoon, netShown, notifyFresh, online, paused, pillWidth } = c;
   const { reduced, setNetOpen, settings, settled, showPausedPill, spokenCaption, suggestion } = c;
   const { updateProgress, updateWorking, view, voicePill, voiceQuestion, waiting, working } = c;
@@ -82,12 +82,10 @@ export function useIslandShape(c: IslandStore & IslandWork & IslandHover & Islan
                           chip: meetingSoon.join ? "Join the call" : undefined,
                           onChip: () => meetingSoon.join && void api.openReference("page", meetingSoon.join),
                         }
-                      : later > 0 && !paused
+                      : summary && !paused
                         ? {
                             kind: "waiting",
-                            label: later === 1 ? "1 suggestion" : `${later} suggestions`,
-                            dim: "held while you were busy",
-                            count: later,
+                            label: summary,
                           }
                         : showPausedPill
                           ? {
@@ -136,7 +134,7 @@ export function useIslandShape(c: IslandStore & IslandWork & IslandHover & Islan
     focus: focusLeft !== null,
     paused: showPausedPill,
     notifyFresh: !!notifyFresh && !busy && !expanded,
-    unread: later,
+    unread: summary && !paused ? 1 : 0,
     activitiesOpen: expanded && liveActivities.length > 0 && !suggestion && !glancePicked,
     mascot,
     quietGlance: expanded && !suggestion && liveActivities.length === 0 && (mascot === "idle" || mascot === "sleeping"),

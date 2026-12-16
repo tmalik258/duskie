@@ -4,6 +4,7 @@ mod ai;
 mod ask;
 mod ask_files;
 mod ask_tools;
+mod attention_state;
 mod audit;
 mod brief;
 mod browser;
@@ -376,6 +377,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
         skill_errors: Mutex::new(skill_errors),
         executor: RwLock::new(Arc::new(Executor::new(caps))),
         active: Mutex::default(),
+        signals: Mutex::default(),
         queue: Mutex::default(),
         later: Mutex::default(),
         island_hidden: Mutex::default(),
@@ -463,6 +465,7 @@ pub fn start_features(app: &AppHandle) {
         return;
     }
     timetrack::start(app);
+    attention_state::start(app);
     editors::start(app);
     moments::start(app);
     inbox::start(app);

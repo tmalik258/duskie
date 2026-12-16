@@ -487,6 +487,32 @@ mod download_tests {
 /// Turns an extension report into an event, keeping only known fields.
 pub fn page_event(input: &serde_json::Value) -> Option<Event> {
     let kind = input["kind"].as_str()?;
+    if kind == "call" {
+        let url = input["url"].as_str()?;
+        let host = url.strip_prefix("https://")?.strip_suffix('/')?;
+        if !matches!(
+            host,
+            "meet.google.com"
+                | "teams.microsoft.com"
+                | "teams.live.com"
+                | "teams.cloud.microsoft"
+                | "zoom.us"
+                | "discord.com"
+                | "app.slack.com"
+                | "web.whatsapp.com"
+        ) && !(host.ends_with(".zoom.us")
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')))
+        {
+            return None;
+        }
+        let payload = serde_json::json!({"url":url, "domain":host, "tab":input["tab"].as_u64()?, "joined":input["joined"].as_bool()?});
+        return Some(
+            Event::new("browser.call", BrowserSensor::ID, payload)
+                .with_sensitivity(Sensitivity::Personal),
+        );
+    }
     let (_, event_kind) = KINDS.iter().find(|(k, _)| *k == kind)?;
     let url = input["url"].as_str().unwrap_or_default();
     if !(url.starts_with("http://") || url.starts_with("https://")) && kind != "many_tabs" {
@@ -557,6 +583,22 @@ mod tests {
     use super::*;
     use crate::GateState;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn calls_require_known_origins_and_exclude_content() {
+        let mut data = serde_json::json!({"kind":"call","tab":3,"url":"https://meet.google.com/","joined":true,"title":"private","text":"private"});
+        let event = page_event(&data).unwrap();
+        assert_eq!(event.kind, "browser.call");
+        assert!(!event.payload.to_string().contains("private"));
+        for url in [
+            "https://meet.google.com/abc/",
+            "https://notzoom.us/",
+            "https://fake.com/a.zoom.us/",
+        ] {
+            data["url"] = url.into();
+            assert!(page_event(&data).is_none());
+        }
+    }
 
     #[test]
     fn maps_known_page_events_only() {

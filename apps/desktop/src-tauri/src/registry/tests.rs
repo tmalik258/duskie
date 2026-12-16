@@ -246,13 +246,13 @@ fn disposable_user_transaction_lifecycle() {
         .unwrap();
     native::apply(&rev).unwrap();
     edit(&q);
-    let mut sub = value(&format!(r"{p}\\Nested"));
+    let mut sub = value(&format!(r"{p}\Nested"));
     sub.op = "create".into();
     edit(&sub);
     sub.op = "set".into();
     edit(&sub);
     q.op = "move".into();
-    q.to = format!(r"HKCU\\{key}\\Moved");
+    q.to = format!(r"HKCU\{key}\Moved");
     let moved = edit(&q);
     let undo = moved
         .restore(native::read(&moved.scope, true).unwrap(), false)

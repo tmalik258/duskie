@@ -31,6 +31,26 @@ pub fn dispatch(app: &AppHandle, event: MascotEvent) -> Option<Transition> {
     transition
 }
 
+/// Critical cards may briefly interrupt Focus. Returning to Idle automatically
+/// restores Focus. Suppress the initial cue before the UI receives the card.
+pub fn begin_card(app: &AppHandle, silent: bool, critical: bool) -> bool {
+    let state = app.state::<AppState>();
+    let mut machine = lock(&state.mascot);
+    let mut transition = if critical && machine.state() == MascotState::Focus {
+        machine.force(MascotState::Noticing)
+    } else if let Some(t) = machine.dispatch(MascotEvent::SkillMatched) {
+        t
+    } else {
+        return false;
+    };
+    drop(machine);
+    if silent {
+        transition.cue = None;
+    }
+    entered(app, transition);
+    true
+}
+
 /// Jumps to a state for debug controls or verified orphan recovery.
 pub fn force(app: &AppHandle, state: MascotState) -> Transition {
     let t = lock(&app.state::<AppState>().mascot).force(state);

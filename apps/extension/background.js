@@ -375,6 +375,18 @@ chrome.windows?.onFocusChanged.addListener(reportSite);
 
 // Page events from the content script, with the tab they came from.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (
+    msg?.type === "duskie-call" &&
+    sender.tab &&
+    !sender.tab.incognito &&
+    sender.frameId === 0 &&
+    typeof msg.joined === "boolean" &&
+    sender.url?.startsWith("https://")
+  ) {
+    const { origin } = new URL(sender.url);
+    report({ kind: "call", tab: sender.tab.id, url: origin + "/", joined: msg.joined });
+    return;
+  }
   if (msg?.type === "sidekick-pair") {
     pair().then(reply);
     return true;

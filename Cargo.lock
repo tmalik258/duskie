@@ -1611,6 +1611,7 @@ dependencies = [
  "ulid",
  "webpki-roots 0.26.11",
  "which 8.0.6",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
  "xcap",
 ]
