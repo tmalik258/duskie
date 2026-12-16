@@ -31,7 +31,7 @@ Duskie lives in a small island at the top of your screen with an animated mascot
 - **Works without AI.** Rules handle the everyday moments. Add Claude Code, the Anthropic API, Codex or a local model through Ollama for answers, drafts and multi-step tasks.
 - **Yours to shape.** Switch skills on, off or to automatic, record your own shortcuts, and write your own skills in YAML.
 
-## Windows Registry assistance in v0.4.0 (in review)
+## Windows Registry assistance in v0.4.0
 
 Open **Ask → Windows Registry** to inspect a value, preview a change or open **Recovery history**. Try asking whether Explorer hides file extensions. For private paths, enter them directly in the Registry panel. Chat messages still follow your selected model and privacy settings.
 
