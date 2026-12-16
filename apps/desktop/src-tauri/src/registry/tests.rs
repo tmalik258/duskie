@@ -188,13 +188,35 @@ fn encrypted_backup_integrity_expiry_and_pin() {
 #[cfg(windows)]
 #[test]
 fn disposable_user_transaction_lifecycle() {
+    transaction_lifecycle("HKCU");
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires a disposable GitHub-hosted Windows runner"]
+fn hosted_machine_transaction_lifecycle() {
+    assert_eq!(
+        std::env::var("RUNNER_ENVIRONMENT").unwrap(),
+        "github-hosted"
+    );
+    assert_eq!(std::env::var("GITHUB_ACTIONS").unwrap(), "true");
+    transaction_lifecycle("HKLM");
+}
+
+#[cfg(windows)]
+fn transaction_lifecycle(root: &str) {
     use windows_sys::Win32::System::Registry::*;
-    struct Temp(String);
+    let hive = match root {
+        "HKCU" => HKEY_CURRENT_USER,
+        "HKLM" => HKEY_LOCAL_MACHINE,
+        _ => unreachable!(),
+    };
+    struct Temp(String, HKEY);
     impl Drop for Temp {
         fn drop(&mut self) {
             let s: Vec<_> = self.0.encode_utf16().chain([0]).collect();
             unsafe {
-                RegDeleteTreeW(HKEY_CURRENT_USER, s.as_ptr());
+                RegDeleteTreeW(self.1, s.as_ptr());
             }
         }
     }
@@ -205,7 +227,7 @@ fn disposable_user_transaction_lifecycle() {
     assert_eq!(
         unsafe {
             RegCreateKeyExW(
-                HKEY_CURRENT_USER,
+                hive,
                 w.as_ptr(),
                 0,
                 std::ptr::null(),
@@ -222,8 +244,8 @@ fn disposable_user_transaction_lifecycle() {
     unsafe {
         RegCloseKey(h);
     }
-    let _temp = Temp(key.clone());
-    let p = format!(r"HKCU\{key}\Prefs");
+    let _temp = Temp(key.clone(), hive);
+    let p = format!(r"{root}\{key}\Prefs");
     let edit = |q: &Request| {
         let scope = Scope::from_request(q).unwrap();
         let before = native::read(&scope, true).unwrap();
@@ -252,7 +274,7 @@ fn disposable_user_transaction_lifecycle() {
     sub.op = "set".into();
     edit(&sub);
     q.op = "move".into();
-    q.to = format!(r"HKCU\{key}\Moved");
+    q.to = format!(r"{root}\{key}\Moved");
     let moved = edit(&q);
     let undo = moved
         .restore(native::read(&moved.scope, true).unwrap(), false)
