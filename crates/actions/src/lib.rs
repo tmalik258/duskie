@@ -19,7 +19,7 @@ pub mod office;
 pub mod pc;
 mod script;
 mod system;
-pub use system::run_shell;
+pub use system::{requires_registry_review, run_shell};
 pub mod uia;
 
 use std::path::{Path, PathBuf};

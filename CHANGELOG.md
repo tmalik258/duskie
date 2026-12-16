@@ -4,6 +4,12 @@ All notable changes to Duskie are listed here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+
+- Windows Registry inspection, previews and single-use approvals in Ask.
+- Encrypted local recovery history, pinning and conflict-aware undo for supported Registry edits.
+- A separate administrator review for supported system-wide changes and extra confirmation for key and service changes.
+
 ## [0.3.1] - 2026-12-15
 
 ### Changed

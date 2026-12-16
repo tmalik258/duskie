@@ -16,6 +16,7 @@ pub fn reads_only(name: &str) -> bool {
             | STORAGE
             | SYSTEM
             | RUN
+            | REGISTRY
             | APP_INFO
             | DIAGNOSE
             | COMPARE
@@ -44,6 +45,7 @@ pub fn is_own(name: &str) -> bool {
             | STORAGE
             | SYSTEM
             | RUN
+            | REGISTRY
             | APP_INFO
             | DIAGNOSE
             | COMPARE
@@ -171,6 +173,19 @@ pub fn by_intent(question: &str) -> Vec<&'static str> {
     let q = format!(" {} ", question.to_lowercase());
     let has = |words: &[&str]| words.iter().any(|w| q.contains(w));
     let mut out: Vec<&'static str> = Vec::new();
+    if has(&[
+        "registry",
+        "regedit",
+        "hkcu",
+        "hklm",
+        "file extension",
+        "light theme",
+        "dark mode",
+        "hidden files",
+        "taskbar clock",
+    ]) {
+        out.push(REGISTRY);
+    }
     if has(&[
         "slower than",
         "faster than",

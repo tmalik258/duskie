@@ -204,7 +204,72 @@ fn bounded(cmd: &str) -> String {
 }
 
 /// Runs a command through the PC's shell, capped in time and length.
+/// Registry work has a separate review flow. Check again at execution
+/// because a proposal may have been persisted by an older version.
+pub fn requires_registry_review(cmd: &str) -> bool {
+    let s: String = cmd
+        .chars()
+        .filter(|c| !matches!(c, '\u{60}' | '\'' | '"' | '^'))
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let words = s.split(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+    words.into_iter().any(|w| {
+        matches!(
+            w,
+            "reg"
+                | "regedit"
+                | "regedt32"
+                | "regini"
+                | "regsvr32"
+                | "regsave"
+                | "winreg"
+                | "stdregprov"
+                | "sc"
+                | "set-service"
+                | "new-service"
+                | "remove-service"
+                | "bcdedit"
+                | "invoke-expression"
+                | "iex"
+                | "encodedcommand"
+                | "-enc"
+                | "-encodedcommand"
+                | "start-process"
+                | "pwsh"
+                | "powershell"
+                | "cmd"
+                | "wscript"
+                | "cscript"
+                | "rundll32"
+        )
+    }) || [
+        "hklm",
+        "hkcu",
+        "hkcr",
+        "hkcc",
+        "hku:",
+        "hkey_",
+        "registry",
+        "itemproperty",
+        "-encoded",
+        "frombase64string",
+        "-enc ",
+        ".reg ",
+        ".reg\"",
+        "reg.exe",
+        "regedit.exe",
+        "-executionpolicy",
+        "set-acl",
+        "get-acl",
+    ]
+    .iter()
+    .any(|p| s.contains(p))
+}
+
 pub fn run_shell(cmd: &str) -> Result<String, String> {
+    if requires_registry_review(cmd) {
+        return Err("Open Registry in Ask for a separate review.".into());
+    }
     let cmd = bounded(cmd);
     let mut c = if cfg!(windows) {
         let mut c = std::process::Command::new("powershell");

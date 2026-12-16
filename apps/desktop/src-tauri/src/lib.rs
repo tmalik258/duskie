@@ -54,6 +54,7 @@ mod privacy;
 mod promises;
 mod quick;
 mod recipes;
+mod registry;
 mod rename;
 mod routines;
 mod screen;
@@ -103,6 +104,9 @@ fn log_panics(file: std::path::PathBuf) {
 }
 
 pub fn run() {
+    if std::env::args().nth(1).as_deref() == Some("--registry-approved") {
+        std::process::exit(registry::helper());
+    }
     let context = tauri::generate_context!();
     rename::move_data(
         &context.config().identifier,
@@ -299,6 +303,7 @@ pub fn run() {
             commands::windows_settings_open,
             commands::pc_switch,
             commands::file_open,
+            registry::registry_request,
             commands::ask_open,
             commands::ask_ensure_welcome,
             commands::ask_defer_welcome,
@@ -338,6 +343,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     let caps = Capabilities::detect();
     log::info!("found: {}", caps.summary().join(", "));
     let data_dir = app.path().app_data_dir()?;
+    registry::start_cleanup();
     log_panics(data_dir.join("last-crash.txt"));
     let db_path = data_dir.join(rename::DB);
     let scratch_dir = app.path().app_cache_dir()?;

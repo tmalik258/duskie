@@ -31,6 +31,15 @@ Duskie lives in a small island at the top of your screen with an animated mascot
 - **Works without AI.** Rules handle the everyday moments. Add Claude Code, the Anthropic API, Codex or a local model through Ollama for answers, drafts and multi-step tasks.
 - **Yours to shape.** Switch skills on, off or to automatic, record your own shortcuts, and write your own skills in YAML.
 
+## Windows Registry assistance in v0.4.0 (in review)
+
+Open **Ask → Windows Registry** to inspect a value, preview a change or open **Recovery history**. Try asking whether Explorer hides file extensions. For private paths, enter them directly in the Registry panel. Chat messages still follow your selected model and privacy settings.
+
+- **Local review.** A model can look up five numeric appearance and Explorer preferences, and suggest a new number. It cannot approve anything. The local panel supports custom paths, individual values, and creating, moving, renaming or deleting supported keys in the 64-bit view of HKCU and HKLM. Enter a complete destination for moves. Create missing parents first.
+- **Approvals.** A review expires after two minutes. Key and service changes require typing CHANGE. Windows may request administrator approval and an additional system-wide review. The helper uses the same Windows account as the backup. It refuses large reviews or a different account.
+- **Protection.** Credential stores and known secrets are blocked. Windows security, startup, boot and recovery targets are protected. Driver and service edits are limited to bounded TCP, DNS, file-sharing and time settings. Unsupported types, links, volatile keys, nonstandard permissions, ambiguous names and oversized branches can block an operation. The limits include 128 keys and a 1 MiB data budget. Avoid entering secrets, including in binary data. Generic shell checks are not a sandbox for arbitrary external programs.
+- **Recovery.** Duskie encrypts backups for this Windows user under the local app data folder in Duskie/RegistryHistory. These files are separate from chat history. Keep backups for 30 days or pin them indefinitely. Unpinning an expired backup removes it. Undo shows the proposed result, preserves newer entries and asks for separate confirmation before replacing conflicts. Changes with unverified outcomes cannot be undone automatically.
+
 ## What's new in v0.3.1
 
 - **Pick up where you left off.** Search in Ask without losing your query, attach multiple files, or filter History to Live conversations.

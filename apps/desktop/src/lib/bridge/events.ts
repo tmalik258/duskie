@@ -55,6 +55,7 @@ export const EVENTS = {
   updateProgress: "update://progress",
   timing: "timing://recorded",
   islandDone: "island://done",
+  registrySuggest: "registry://suggest",
   islandFocus: "island://focus",
   reviewFile: "review://file",
   reviewDone: "review://done",
@@ -64,6 +65,7 @@ export interface EventPayloads {
   [EVENTS.activityChanged]: ActivitySnapshot;
   [EVENTS.mascotState]: Transition;
   [EVENTS.islandDone]: { id: string; text: string };
+  [EVENTS.registrySuggest]: { setting: string; value: number; chatId: string };
   [EVENTS.islandFocus]: { until: number | null; held: number | unknown[]; ended?: boolean };
   [EVENTS.suggestionNew]: Suggestion;
   [EVENTS.suggestionClear]: string;

@@ -384,6 +384,11 @@ pub fn defs() -> Vec<ToolDef> {
         },
         system_def(),
         run_def(),
+        ToolDef{
+            name:REGISTRY.into(),
+            description:"Inspect an ordinary Windows preference locally. Only the numeric setting and explanation can be shared. For an explicit edit to a supported setting, provide proposed as the desired DWORD. The user must open and review this suggestion in Registry. For other paths or undo direct them to Registry in Ask. Never use shell commands, scripts or saved actions for Registry requests.".into(),
+            parameters:json!({"type":"object","properties":{"setting":{"type":"string","enum":crate::registry::PRESETS.iter().map(|p|p.0).collect::<Vec<_>>()},"proposed":{"type":"integer","enum":[0,1,2]}},"required":["setting"],"additionalProperties":false}),
+        },
         app_info_def(),
         diagnose_def(),
         compare_def(),
@@ -427,6 +432,7 @@ pub fn step_label(name: &str, args: &Value) -> String {
         STORAGE => "Measuring what takes space".into(),
         SYSTEM => system_label(args),
         RUN => run_label(args),
+        REGISTRY => "Checking a Windows preference".into(),
         APP_INFO | DIAGNOSE => format!(
             "Checking {}",
             args["name"]
