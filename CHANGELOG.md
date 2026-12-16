@@ -4,6 +4,14 @@ All notable changes to Duskie are listed here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+### Added
+
+- Windows Registry inspection, previews and single-use approvals in Ask.
+- Encrypted local recovery history, pinning and conflict-aware undo for supported Registry edits.
+- A separate administrator review for supported system-wide changes and extra confirmation for key and service changes.
+
 ## [0.3.2] - 2026-12-16
 
 ### Changed
@@ -313,7 +321,8 @@ The first public release.
 - Update checks once a day. A small sign on the island shows a waiting update; installs are checked against SHA256SUMS.txt and only run after your click.
 - History with Undo for files Sidekick creates (24 hours).
 
-[Unreleased]: https://github.com/tmalik258/duskie/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/tmalik258/duskie/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/tmalik258/duskie/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/tmalik258/duskie/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/tmalik258/duskie/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/tmalik258/duskie/compare/v0.2.2...v0.3.0

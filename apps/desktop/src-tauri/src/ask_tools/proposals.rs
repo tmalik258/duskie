@@ -10,6 +10,13 @@ pub(super) fn propose(app: &AppHandle, chat_id: &str, args: &Value) -> String {
         return format!("Error: {action} is not something you can offer.");
     }
     let mut action_args = args["args"].clone();
+    if action == "run_command"
+        && duskie_actions::requires_registry_review(
+            action_args["command"].as_str().unwrap_or_default(),
+        )
+    {
+        return "Open Registry in Ask for a separate review. No command was saved.".into();
+    }
     for key in ["path", "to"] {
         if let Some(p) = action_args[key].as_str() {
             action_args[key] = json!(normalize_target(p));

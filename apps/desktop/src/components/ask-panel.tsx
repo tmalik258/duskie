@@ -5,9 +5,11 @@
 // attachable on request. Rendered inside the island shell; the island owns
 // the morph, this owns the content.
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { AskTab } from "@/lib/ask-tab";
 import { api } from "@/lib/bridge";
+import { EVENTS } from "@/lib/bridge/events";
+import { listen } from "@/lib/bridge/invoke";
 import { useAltHeld } from "@/lib/hooks";
 import {
   setAsk,
@@ -26,6 +28,7 @@ import { onInputKey, submitComposer } from "./ask/panel/input-handlers";
 import { INTENT_PENDING } from "./ask/panel/item";
 import { goTab as goTabIn, pickTab as pickTabIn } from "./ask/panel/tabs";
 import { useAskPanel } from "./ask/panel/use-ask-panel";
+import { Registry } from "./ask/registry";
 import { ContextLine } from "./ask/starters/command";
 import { Timings } from "./ask/timings";
 import { PanelShell } from "./panel-shell";
@@ -36,6 +39,25 @@ export const ASK_PAD = { top: 8, x: 10, bottom: 5 } as const;
 
 export function AskPanel() {
   const m = useAskPanel();
+  const [registry, setRegistry] = useState(false);
+  const [draft, setDraft] = useState<{ setting: string; value: number }>();
+  const requestId = useDuskie((st) => st.chatId);
+  useEffect(() => {
+    setDraft(undefined);
+    if (m.ask?.seq === undefined) return;
+    const off = listen(EVENTS.registrySuggest, (p) => {
+      if (useDuskie.getState().chatId === p.chatId) setDraft({ setting: p.setting, value: p.value });
+    });
+    return () => {
+      void off.then((f) => f());
+    };
+  }, [m.ask?.seq]);
+  useEffect(() => {
+    if (requestId) setDraft(undefined);
+  }, [requestId]);
+  useEffect(() => {
+    if (!m.ask || m.tab !== "ask") setRegistry(false);
+  }, [m.ask, m.tab]);
   const { ask, s, tab, hearing, streaming, keys } = m;
   const voiceReady = useDuskie((st) => st.settings.voice.enabled);
   const askModel = useDuskie((st) => st.askModel);
@@ -83,6 +105,20 @@ export function AskPanel() {
     alt,
   };
 
+  if (registry && tab === "ask") {
+    keys.escRef.current = () => setRegistry(false);
+    return (
+      <PanelShell {...shell}>
+        <Registry
+          draft={draft}
+          close={() => {
+            setRegistry(false);
+            setDraft(undefined);
+          }}
+        />
+      </PanelShell>
+    );
+  }
   return (
     <PanelShell {...shell} chat={m.showChat}>
       {m.showChat && (
@@ -127,6 +163,11 @@ export function AskPanel() {
           onSend={() => submitComposer(m.input)}
         />
       </div>
+      {tab === "ask" && !streaming && !hearing && (!m.text || /registry|regedit|hkcu|hklm/i.test(m.text)) && (
+        <button className="reg-link" type="button" onClick={() => setRegistry(true)}>
+          {draft ? "Review " + draft.setting + " in Registry" : "Windows Registry"}
+        </button>
+      )}
       <AskBody m={m} />
       {s.askError && <p className="ak-err">{s.askError}</p>}
       <AskFooter

@@ -69,6 +69,9 @@ pub fn run_label(args: &Value) -> String {
 /// chaining, redirection or substitution.
 pub fn is_safe(cmd: &str) -> bool {
     let cmd = cmd.trim();
+    if duskie_actions::requires_registry_review(cmd) {
+        return false;
+    }
     if cmd.is_empty() || cmd.contains(['|', ';', '&', '>', '<', '`', '\n']) || cmd.contains("$(") {
         return false;
     }
@@ -117,6 +120,10 @@ pub fn is_safe(cmd: &str) -> bool {
 
 pub fn run_command(args: &Value) -> String {
     let cmd = args["command"].as_str().unwrap_or_default().trim();
+    if duskie_actions::requires_registry_review(cmd) {
+        return "Open Registry in Ask for a private, separate review. Do not offer a shell command."
+            .into();
+    }
     if !is_safe(cmd) {
         return format!(
             "Not run: this command could change something. Offer it as a button with \

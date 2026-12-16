@@ -343,6 +343,7 @@ pub fn close(app: &AppHandle) {
 }
 
 fn close_impl(app: &AppHandle) {
+    crate::registry::cancel();
     if needs_welcome(app) && !is_deferred() {
         // Skip/Start must set onboarded before close; otherwise reopen welcome.
         ensure_welcome_impl(app);

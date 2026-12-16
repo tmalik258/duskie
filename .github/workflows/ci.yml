@@ -59,6 +59,9 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: Test Registry recovery on a disposable machine key
+        if: runner.environment == 'github-hosted'
+        run: cargo test -p duskie-desktop --lib hosted_machine_transaction_lifecycle -- --ignored
 
   # Drives the real app on Windows: Ask, instant results, tabs, every
   # Settings tab, This PC only, and fails if the UI thread froze.

@@ -60,6 +60,7 @@ const REMEMBER: &str = "remember";
 const USE_SKILL: &str = "use_skill";
 const HELP: &str = "duskie_help";
 const SYSTEM: &str = "system";
+const REGISTRY: &str = "registry";
 const RUN: &str = "run";
 const APP_INFO: &str = "app_info";
 const DIAGNOSE: &str = "diagnose";
@@ -335,6 +336,21 @@ async fn run_tool(app: &AppHandle, chat_id: &str, name: &str, args: &Value) -> O
         COMPARE => {
             let args = args.clone();
             blocking(move || Ok(compare_tool(&args))).await
+        }
+        REGISTRY => {
+            let setting = args["setting"].as_str().unwrap_or_default().to_owned();
+            if let Some(value) = args["proposed"].as_u64()
+                && crate::registry::supported(&setting, value)
+            {
+                let _ = app.emit_to(
+                    crate::island::LABEL,
+                    "registry://suggest",
+                    json!({"setting":setting,"value":value,"chatId":chat_id}),
+                );
+            }
+            tokio::task::spawn_blocking(move || crate::registry::for_model(&setting))
+                .await
+                .unwrap_or_else(|_| "Registry unavailable.".into())
         }
         RUN => {
             let args = args.clone();
@@ -672,7 +688,7 @@ mod tests {
         let mut expected = vec![
             SEARCH, TODAY, RECENT, OPEN, SCREEN, PROPOSE, FIND, REVEAL, PC_STATUS, STORAGE, HELP,
             DOCTOR, PC, WINDOWS, NOTIFS, DESKTOP, OFFICE, RECIPES, REMEMBER, USE_SKILL, SYSTEM,
-            RUN, APP_INFO, DIAGNOSE, COMPARE,
+            RUN, REGISTRY, APP_INFO, DIAGNOSE, COMPARE,
         ];
         let mut got: Vec<&str> = offline.iter().map(String::as_str).collect();
         expected.sort_unstable();
@@ -792,8 +808,8 @@ mod tests {
             [
                 USE_SKILL, SEARCH, FIND, REVEAL, TODAY, RECENT, SCREEN, PROPOSE, WEB_SEARCH,
                 READ_PAGE, BROWSER, APP_ACTION, DESKTOP, APPS, OFFICE, RECIPES, REMEMBER, NOTIFS,
-                PC_STATUS, STORAGE, HELP, DOCTOR, PC, WINDOWS, OPEN, SYSTEM, RUN, APP_INFO,
-                DIAGNOSE, COMPARE
+                PC_STATUS, STORAGE, HELP, DOCTOR, PC, WINDOWS, OPEN, SYSTEM, RUN, REGISTRY,
+                APP_INFO, DIAGNOSE, COMPARE
             ]
         );
     }
