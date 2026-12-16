@@ -4,6 +4,14 @@ All notable changes to Duskie are listed here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-16
+
+### Changed
+
+- Restored the centered 34 px idle mascot and removed its idle glow.
+- Hold routine notifications during sustained input and locally detected calls. Recheck active holds before delivery and summarize multiple waiting alerts after a break.
+- Count only pending deliveries beside the mascot. Saved tips and missed alerts remain available on hover.
+
 ## [0.3.1] - 2026-12-15
 
 ### Changed
@@ -305,7 +313,8 @@ The first public release.
 - Update checks once a day. A small sign on the island shows a waiting update; installs are checked against SHA256SUMS.txt and only run after your click.
 - History with Undo for files Sidekick creates (24 hours).
 
-[Unreleased]: https://github.com/tmalik258/duskie/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/tmalik258/duskie/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/tmalik258/duskie/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/tmalik258/duskie/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/tmalik258/duskie/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/tmalik258/duskie/compare/v0.2.1...v0.2.2

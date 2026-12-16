@@ -175,11 +175,11 @@ fn pick(app: &AppHandle, n: usize, private: bool) {
 pub const LATER_EVENT: &str = "suggestion://later";
 /// Below this priority a suggestion never interrupts; it waits in the list.
 const QUIET_BELOW: i32 = 40;
-/// During a meeting, only this urgent and above interrupts.
-const MEETING_FROM: i32 = 80;
+/// High-priority cards bypass the hourly cap. Quiet modes use urgent().
+const HIGH_PRIORITY: i32 = 80;
 const MAX_LATER: usize = 20;
 /// At most this many suggestions interrupt per hour; the rest wait in the
-/// list. Urgent ones (MEETING_FROM and above) still show.
+/// list. Urgent ones (HIGH_PRIORITY and above) still show.
 const MAX_PER_HOUR: usize = 4;
 
 /// When suggestions last interrupted, for the hourly cap.
@@ -224,50 +224,83 @@ fn later_keep(skill_id: &str) -> chrono::Duration {
     }
 }
 
-/// The user is in a meeting now (one from the calendar, under four hours).
-fn in_meeting(app: &AppHandle) -> bool {
-    let now = chrono::Utc::now();
-    let state = app.state::<AppState>();
-    let c = state
-        .calendar
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    c.meetings
-        .iter()
-        .any(|m| m.start <= now && now < m.end && (m.end - m.start).num_hours() < 4)
+/// The quiet list contains saved tips, missed cards and pending deliveries.
+fn minor(skill: &str, priority: i32) -> bool {
+    priority < QUIET_BELOW && !skill.starts_with("clipboard.") && !skill.starts_with("browser.")
 }
 
-/// Whether a suggestion should wait quietly instead of showing now.
-/// Suggestions about something the user just did (copied, opened a page)
-/// are only useful right away, so they never wait.
-pub fn should_wait(skill_id: &str, priority: i32, meeting: bool) -> bool {
-    let just_did = skill_id.starts_with("clipboard.") || skill_id.starts_with("browser.");
-    !just_did && (priority < QUIET_BELOW || (meeting && priority < MEETING_FROM))
+fn urgent(p: &Proposal) -> bool {
+    match p.skill_id.as_str() {
+        "notify.now" => p.priority >= HIGH_PRIORITY,
+        "dev.claude-permission"
+        | "dev.claude-needs-you"
+        | "browser.pair"
+        | "mcp.notify"
+        | "system.battery-low"
+        | "calendar.meeting-soon" => true,
+        _ => false,
+    }
 }
 
-fn keep_for_later(app: &AppHandle, proposal: Proposal, missed: bool) {
+fn lifetime(p: &Proposal) -> chrono::Duration {
+    if urgent(p) {
+        match p.skill_id.as_str() {
+            "notify.now" | "calendar.meeting-soon" => chrono::Duration::minutes(2),
+            _ => chrono::Duration::minutes(10),
+        }
+    } else {
+        later_keep(&p.skill_id)
+    }
+}
+
+fn counts(later: &[crate::state::Later]) -> (usize, usize) {
+    (
+        later.len(),
+        later.iter().filter(|l| l.reason.is_some()).count(),
+    )
+}
+
+fn emit_later(app: &AppHandle, summary: Option<String>) {
+    let (total, held) = counts(&lock(&app.state::<AppState>().later));
+    let _ = app.emit(
+        LATER_EVENT,
+        serde_json::json!({"total":total,"held":held,"summary":summary}),
+    );
+}
+
+fn keep_for_later(app: &AppHandle, proposal: Proposal, missed: bool, reason: Option<&'static str>) {
     let state = app.state::<AppState>();
     let now = chrono::Utc::now();
     let mut later = lock(&state.later);
     // Copying something new makes the last copy's suggestion stale.
     let copied = proposal.skill_id.starts_with("clipboard.");
     later.retain(|l| {
-        now - l.at < later_keep(&l.proposal.skill_id)
-            && !(l.proposal.skill_id == proposal.skill_id && l.proposal.title == proposal.title)
+        now - l.at < lifetime(&l.proposal)
+            && !(l.proposal.skill_id == proposal.skill_id
+                && l.proposal.title == proposal.title
+                && l.proposal.detail == proposal.detail
+                && l.reason.is_some() == reason.is_some())
             && !(copied && l.proposal.skill_id.starts_with("clipboard."))
     });
     if later.len() >= MAX_LATER {
-        later.remove(0);
+        let idx = later.iter().position(|l| l.reason.is_none());
+        if let Some(i) = idx {
+            later.remove(i);
+        } else if reason.is_none() {
+            return;
+        } else if later.len() >= 200 {
+            later.remove(0);
+        }
     }
     later.push(crate::state::Later {
         id: ulid::Ulid::new().to_string(),
         proposal,
         at: now,
         missed,
+        reason,
     });
-    let count = later.len();
     drop(later);
-    let _ = app.emit(LATER_EVENT, count);
+    emit_later(app, None);
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -278,15 +311,16 @@ pub struct LaterItem {
     pub detail: String,
     pub minutes_ago: i64,
     pub missed: bool,
+    pub reason: Option<&'static str>,
 }
 
 pub fn later_list(app: &AppHandle) -> Vec<LaterItem> {
     let now = chrono::Utc::now();
     let state = app.state::<AppState>();
-    let mut later = lock(&state.later);
-    later.retain(|l| now - l.at < later_keep(&l.proposal.skill_id));
+    let later = lock(&state.later);
     later
         .iter()
+        .filter(|l| now - l.at < lifetime(&l.proposal))
         .rev()
         .map(|l| LaterItem {
             id: l.id.clone(),
@@ -294,6 +328,7 @@ pub fn later_list(app: &AppHandle) -> Vec<LaterItem> {
             detail: l.proposal.detail.clone(),
             minutes_ago: (now - l.at).num_minutes(),
             missed: l.missed,
+            reason: l.reason,
         })
         .collect()
 }
@@ -309,26 +344,24 @@ pub fn later_open(app: &AppHandle, id: &str) -> Result<(), String> {
             .ok_or("That one has expired")?;
         later.remove(i).proposal
     };
-    let count = lock(&state.later).len();
-    let _ = app.emit(LATER_EVENT, count);
+    emit_later(app, None);
     show_or_queue(app, proposal);
     Ok(())
 }
 
 pub fn later_clear(app: &AppHandle) {
     lock(&app.state::<AppState>().later).clear();
-    let _ = app.emit(LATER_EVENT, 0);
+    emit_later(app, None);
 }
 
 /// Drops one waiting suggestion without opening it.
 pub fn later_dismiss(app: &AppHandle, id: &str) {
     let state = app.state::<AppState>();
-    let count = {
+    {
         let mut later = lock(&state.later);
         later.retain(|l| l.id != id);
-        later.len()
-    };
-    let _ = app.emit(LATER_EVENT, count);
+    }
+    emit_later(app, None);
 }
 
 /// Shows a proposal now, keeps a minor one (or one during a meeting) in the
@@ -337,37 +370,128 @@ pub fn offer(app: &AppHandle, mut proposal: Proposal) {
     // Cards show plain text; agents' messages often carry markdown.
     proposal.title = plain(&proposal.title);
     proposal.detail = plain(&proposal.detail);
-    // Paused: nothing appears on its own. Notifications wait in "Saved for
-    // later"; everything else (a moment that has passed) is dropped.
-    if crate::state::is_paused(app) && !shows_while_paused(&proposal.skill_id) {
-        if proposal.skill_id.starts_with("notify.") {
-            keep_for_later(app, proposal, false);
-        } else {
-            log::debug!("paused: dropped {}", proposal.skill_id);
+    route(app, proposal);
+}
+
+fn route(app: &AppHandle, mut p: Proposal) {
+    let ctx = crate::attention_state::Context::current(app);
+    if p.trust != Trust::Auto {
+        if !urgent(&p) && minor(&p.skill_id, p.priority) {
+            keep_for_later(app, p, false, None);
+            return;
         }
+        let critical = urgent(&p);
+        if let Some(reason) = ctx.hold(critical) {
+            if reason == "Focus" {
+                crate::focus::hold(&p.title, &p.detail);
+            }
+            keep_for_later(app, p, false, Some(reason));
+            return;
+        }
+        if !critical
+            && p.priority < HIGH_PRIORITY
+            && (over_cap(Instant::now()) || crate::learn::quiet_here(app, &p.skill_id))
+        {
+            keep_for_later(app, p, false, None);
+            return;
+        }
+        p.silent |= ctx.quiet();
+    } else if ctx.paused {
         return;
     }
-    // Focusing: everything waits, and the end-of-focus list names it.
-    if crate::focus::active()
-        && proposal.trust != Trust::Auto
-        && !shows_while_paused(&proposal.skill_id)
-    {
-        crate::focus::hold(&proposal.title, &proposal.detail);
-        keep_for_later(app, proposal, false);
+    show_or_queue(app, p);
+}
+
+fn group(skill: &str) -> &'static str {
+    if skill.starts_with("notify.") || skill.starts_with("mail.") {
+        "message"
+    } else if skill.contains("download") {
+        "download"
+    } else if skill.starts_with("calendar.") || skill.contains("remind") {
+        "reminder"
+    } else {
+        "suggestion"
+    }
+}
+
+fn breakdown(groups: &std::collections::BTreeMap<&str, usize>) -> String {
+    groups
+        .iter()
+        .map(|(kind, n)| format!("{n} {kind}{}", if *n == 1 { "" } else { "s" }))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn take_ready(
+    later: &mut Vec<crate::state::Later>,
+    now: chrono::DateTime<Utc>,
+    ctx: crate::attention_state::Context,
+    ready: bool,
+) -> (bool, Option<String>, Option<Proposal>) {
+    let before = later.len();
+    later.retain(|l| now - l.at < lifetime(&l.proposal));
+    let mut changed = before != later.len();
+    let mut deliver = vec![];
+    for (i, item) in later.iter_mut().enumerate() {
+        if item.reason.is_none() {
+            continue;
+        }
+        let critical = urgent(&item.proposal);
+        if let Some(reason) = ctx.hold(critical) {
+            changed |= item.reason != Some(reason);
+            item.reason = Some(reason);
+        } else if ready {
+            if critical {
+                deliver = vec![i];
+                break;
+            }
+            deliver.push(i);
+        }
+    }
+    let mut summary = None;
+    let mut one = None;
+    if deliver.len() == 1 {
+        one = Some(later.remove(deliver[0]).proposal);
+        changed = true;
+    } else if !deliver.is_empty() {
+        let mut groups = std::collections::BTreeMap::new();
+        for i in deliver {
+            let item = &mut later[i];
+            item.reason = None;
+            *groups.entry(group(&item.proposal.skill_id)).or_default() += 1;
+        }
+        summary = Some(format!(
+            "{} updates · {}",
+            groups.values().sum::<usize>(),
+            breakdown(&groups)
+        ));
+        changed = true;
+    }
+    (changed, summary, one)
+}
+
+/// Pending deliveries live outside the short animation queue. Expire stale
+/// cards even when nobody opens the hover list. Only release each item once.
+pub fn release_waiting(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if lock(&state.later).is_empty() {
         return;
     }
-    if proposal.trust != Trust::Auto
-        && (should_wait(&proposal.skill_id, proposal.priority, in_meeting(app))
-            || (proposal.priority < MEETING_FROM
-                && !shows_while_paused(&proposal.skill_id)
-                && (crate::island::fullscreen()
-                    || over_cap(Instant::now())
-                    || crate::learn::quiet_here(app, &proposal.skill_id))))
-    {
-        keep_for_later(app, proposal, false);
-        return;
+    let ctx = crate::attention_state::Context::current(app);
+    let ready = !state.ask_open.load(Ordering::SeqCst)
+        && lock(&state.active).is_none()
+        && matches!(mascot::current(app), MascotState::Idle | MascotState::Focus);
+    let now = Utc::now();
+    let mut later = lock(&state.later);
+    let (changed, summary, one) = take_ready(&mut later, now, ctx, ready);
+    drop(later);
+    if changed {
+        emit_later(app, summary);
     }
-    show_or_queue(app, proposal);
+    if let Some(mut p) = one {
+        p.silent |= ctx.quiet();
+        show_or_queue(app, p);
+    }
 }
 
 /// One short line on why a suggestion showed, from its track record.
@@ -408,17 +532,11 @@ fn plain(text: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// What the user started themselves still answers while paused: a coding
-/// agent's message.
-fn shows_while_paused(skill_id: &str) -> bool {
-    skill_id == "mcp.notify"
-}
-
 fn show_or_queue(app: &AppHandle, proposal: Proposal) {
     let state = app.state::<AppState>();
     // While the user is away, suggestions wait instead of showing to no one.
     let busy = lock(&state.active).is_some()
-        || mascot::current(app) != MascotState::Idle
+        || !matches!(mascot::current(app), MascotState::Idle | MascotState::Focus)
         || state.away.load(std::sync::atomic::Ordering::Relaxed)
         || state.ask_open.load(std::sync::atomic::Ordering::SeqCst);
     if busy {
@@ -465,7 +583,7 @@ pub fn source_of(skill_id: &str) -> &'static str {
 }
 
 fn show(app: &AppHandle, proposal: Proposal, since: Instant) {
-    if mascot::dispatch(app, MascotEvent::SkillMatched).is_none() {
+    if !mascot::begin_card(app, proposal.silent, urgent(&proposal)) {
         // Raced with another state change; try again shortly.
         let app = app.clone();
         lock(&app.state::<AppState>().queue).push_front(Queued {
@@ -475,7 +593,7 @@ fn show(app: &AppHandle, proposal: Proposal, since: Instant) {
         schedule_next(&app, NEXT_AFTER_DISMISS);
         return;
     }
-    if proposal.trust != Trust::Auto && proposal.priority < MEETING_FROM {
+    if proposal.trust != Trust::Auto && proposal.priority < HIGH_PRIORITY && !urgent(&proposal) {
         lock(&SHOWN).push_back(Instant::now());
     }
     let ui = Suggestion {
@@ -524,7 +642,9 @@ fn show(app: &AppHandle, proposal: Proposal, since: Instant) {
         let _ = run_choice(app, &id, 0, true);
     } else {
         bind_keys(app, ui.options.len());
-        crate::voice::offer_spoken(app, &ui, priority);
+        if !ui.silent {
+            crate::voice::offer_spoken(app, &ui, priority);
+        }
         expire_when_ignored(app, id);
     }
 }
@@ -991,7 +1111,7 @@ pub fn dismiss(app: &AppHandle, id: &str, reason: &str) -> Result<(), String> {
     // Shown while nobody was looking: keep it, so hovering the island
     // later still finds it.
     if reason == "timeout" {
-        keep_for_later(app, active.proposal, true);
+        keep_for_later(app, active.proposal, true, None);
     }
     mascot::dispatch(app, MascotEvent::Dismissed);
     schedule_next(app, NEXT_AFTER_DISMISS);
@@ -1070,7 +1190,12 @@ fn schedule_next(app: &AppHandle, after: Duration) {
         {
             return;
         }
-        if lock(&state.active).is_some() || mascot::current(&app) != MascotState::Idle {
+        if lock(&state.active).is_some()
+            || !matches!(
+                mascot::current(&app),
+                MascotState::Idle | MascotState::Focus
+            )
+        {
             // Still busy: the action that finishes will schedule again.
             if mascot::current(&app) == MascotState::Sleeping {
                 lock(&state.queue).drain(..);
@@ -1089,7 +1214,7 @@ fn schedule_next(app: &AppHandle, after: Duration) {
             queue.pop_front()
         };
         if let Some(q) = next {
-            show(&app, q.proposal, q.at);
+            route(&app, q.proposal);
         }
     });
 }
@@ -1128,20 +1253,90 @@ mod tests {
             chrono::Duration::minutes(30)
         );
         assert_eq!(later_keep("notify.now"), LATER_KEEP);
-        assert!(shows_while_paused("mcp.notify"));
-        assert!(!shows_while_paused("system.late-night"));
     }
 
     #[test]
     fn minor_suggestions_wait_but_what_you_just_did_does_not() {
-        assert!(should_wait("files.copy", 10, false));
-        assert!(!should_wait("files.download", 50, false));
-        assert!(
-            should_wait("files.download", 50, true),
-            "meetings hold most things"
+        assert!(minor("files.copy", 10));
+        assert!(!minor("files.download", 50));
+        assert!(!minor("clipboard.color", 35));
+        assert!(!minor("browser.login", 35));
+        let groups = std::collections::BTreeMap::from([("message", 2), ("download", 1)]);
+        assert_eq!(breakdown(&groups), "1 download, 2 messages");
+    }
+
+    fn pending(skill: &str, at: chrono::DateTime<Utc>) -> crate::state::Later {
+        crate::state::Later {
+            id: skill.into(),
+            at,
+            missed: false,
+            reason: Some("Focus"),
+            proposal: Proposal {
+                skill_id: skill.into(),
+                skill_ids: vec![],
+                title: skill.into(),
+                detail: String::new(),
+                options: vec![],
+                trust: Trust::Suggest,
+                remember: None,
+                priority: 50,
+                compact: false,
+                silent: false,
+            },
+        }
+    }
+
+    #[test]
+    fn saved_missed_and_expired_items_never_inflate_delivery() {
+        let now = Utc::now();
+        let mut saved = pending("tip", now);
+        saved.reason = None;
+        let mut missed = pending("missed", now);
+        missed.missed = true;
+        missed.reason = None;
+        let mut items = vec![
+            saved,
+            missed,
+            pending("files.download", now),
+            pending("clipboard.copy", now - chrono::Duration::minutes(11)),
+        ];
+        let ctx = crate::attention_state::Context::default();
+        let (_, summary, one) = take_ready(&mut items, now, ctx, false);
+        assert_eq!(counts(&items), (3, 1));
+        assert!(summary.is_none() && one.is_none());
+        let (_, summary, one) = take_ready(&mut items, now, ctx, true);
+        assert!(summary.is_none());
+        assert_eq!(one.unwrap().skill_id, "files.download");
+        assert_eq!(counts(&items), (2, 0));
+    }
+
+    #[test]
+    fn urgent_delivery_precedes_one_grouped_summary_after_overlapping_holds() {
+        let now = Utc::now();
+        let mut items = vec![
+            pending("files.duplicate", now),
+            pending("notify.now", now),
+            pending("notify.now", now),
+        ];
+        items[0].proposal.priority = 95;
+        items[2].proposal.priority = 85;
+        let mut ctx = crate::attention_state::Context {
+            paused: true,
+            fullscreen: true,
+            ..Default::default()
+        };
+        assert!(take_ready(&mut items, now, ctx, true).2.is_none());
+        ctx.paused = false;
+        assert_eq!(
+            take_ready(&mut items, now, ctx, true).2.unwrap().priority,
+            85
         );
-        assert!(!should_wait("dev.claude-permission", 95, true));
-        assert!(!should_wait("clipboard.color", 35, true));
-        assert!(!should_wait("browser.login", 50, true));
+        assert_eq!(counts(&items), (2, 2));
+        ctx.fullscreen = false;
+        let (_, summary, one) = take_ready(&mut items, now, ctx, true);
+        assert!(one.is_none());
+        assert!(summary.unwrap().starts_with("2 updates · "));
+        assert_eq!(counts(&items), (2, 0));
+        assert_eq!(take_ready(&mut items, now, ctx, true), (false, None, None));
     }
 }

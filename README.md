@@ -31,6 +31,13 @@ Duskie lives in a small island at the top of your screen with an animated mascot
 - **Works without AI.** Rules handle the everyday moments. Add Claude Code, the Anthropic API, Codex or a local model through Ollama for answers, drafts and multi-step tasks.
 - **Yours to shape.** Switch skills on, off or to automatic, record your own shortcuts, and write your own skills in YAML.
 
+## What's new in v0.3.2
+
+- The idle mascot is 34 px again, with no background glow. Opening the island, Ask or Settings brings the gradient back.
+- Duskie waits for about 10 seconds of sustained interaction before holding routine alerts. Only pending deliveries count beside the mascot. After 15 seconds without meaningful input, one alert appears normally or several appear together. Hover for details.
+- Windows counts input events locally without identifying keys. Casual scrolling, pointer movement and calendar entries alone do not trigger a hold. Call detection looks for supported in-call buttons in desktop apps and paired browsers. Localized, hidden or unavailable controls can mean missed calls. No audio is recorded for this check.
+- Time-sensitive alerts can interrupt active work. Focus, fullscreen and detected calls keep them silent. Pause stops alerts and sensing.
+
 ## What's new in v0.3.1
 
 - **Pick up where you left off.** Search in Ask without losing your query, attach multiple files, or filter History to Live conversations.

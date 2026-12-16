@@ -135,7 +135,6 @@ export function IslandPill({ model, onWidth }: { model: PillModel; onWidth: (w: 
         <Ic name="wifi" size={13} />
       </button>
     );
-  else if (kind === "waiting") trail = <span className="badge tnum">{model.count ?? 1}</span>;
   else if ((kind === "suggest" || kind === "notify") && model.chip)
     trail = (
       <button

@@ -97,6 +97,9 @@ export interface DuskieState {
   voiceStatus: VoiceStatus | null;
   /** Suggestions held while you were busy or in a meeting. */
   later: number;
+  heldCount: number;
+  laterRevision: number;
+  waitingSummary: string | null;
   /** A setup step finishing outside Duskie (browser, PowerShell). */
   waiting: Waiting | null;
   /** The step that just finished while waited for, shown highlighted. */
@@ -143,6 +146,9 @@ export const useDuskie = create<DuskieState>(() => ({
   spokenCaption: null,
   voiceStatus: null,
   later: 0,
+  heldCount: 0,
+  laterRevision: 0,
+  waitingSummary: null,
   waiting: null,
   justDone: null,
 }));

@@ -75,7 +75,7 @@ export function connect({ sounds }: { sounds: boolean }): () => void {
         }
       }),
       listen(EVENTS.suggestionHeld, (choiceHeld) => useDuskie.setState({ choiceHeld })),
-      listen(EVENTS.suggestionLater, (p) => onSuggestionLater(p, sounds)),
+      listen(EVENTS.suggestionLater, onSuggestionLater),
       listen(EVENTS.islandHover, setHovered),
       listen(EVENTS.islandShift, (shiftHeld: boolean) => useDuskie.setState({ shiftHeld })),
       listen(EVENTS.islandVisible, (visible) => useDuskie.setState({ visible })),
@@ -142,7 +142,14 @@ export function connect({ sounds }: { sounds: boolean }): () => void {
     ]);
     if (disposed) return;
     if (settingsSnapshotRevision === settingsRevision) confirmSettings(settings);
-    useDuskie.setState({ mascot, suggestion, voiceStatus, later: later.length, ready: true });
+    useDuskie.setState({
+      mascot,
+      suggestion,
+      voiceStatus,
+      later: later.length,
+      heldCount: later.filter((item) => item.reason).length,
+      ready: true,
+    });
     if (sounds) preloadSounds(settings.soundKit);
     if (sounds && settings.onboarded) helloOncePerDay();
     // Listeners are live; re-emit welcome if still locked (repairs missed emit).
