@@ -53,6 +53,35 @@ gh auth login
 
 Install any of them with `winget install -e --id <package>`. Duskie picks up new tools without a restart.
 
+### Copy text from a screenshot
+
+1. Install Tesseract, from **Settings > Home > Setup** or with `winget install -e --id UB-Mannheim.TesseractOCR`.
+2. Press Win+PrtScn, or save a screenshot with the Snipping Tool.
+3. The island shows **Screenshot taken**. Choose **Copy text**, then paste anywhere. If Duskie says "No text found", Tesseract could not read any words in the picture.
+
+If something is missing:
+
+- **No suggestion at all**: Duskie watches the `Screenshots` folder inside your Pictures folder, so the screenshot has to be saved there. Also check that **Screenshots** is on in Settings > Skills.
+- **The suggestion has no Copy text**: Duskie has not found Tesseract. Press **Check again** in Settings > Home > Setup. Duskie looks for it on your `PATH` and in `C:\Program Files\Tesseract-OCR`, where the installer puts it by default.
+
+## Shortcuts
+
+These work anywhere in Windows. Change them in **Settings > Home > Shortcuts**, under **Anywhere**.
+
+| Shortcut | Default |
+| --- | --- |
+| Ask | Ctrl+Space |
+| Talk (push-to-talk) | Ctrl+Alt+Space |
+| Clipboard history | Ctrl+Alt+V |
+
+The same list has the other shortcuts, such as **Accept the suggestion** and **Stop or Not now**.
+
+- **Change one**: click its keys. When the button says **Press keys...**, press the new combination. Esc cancels.
+- **Turn one off**: press **Off** next to it. **On** brings back the same keys.
+- **Go back to the default**: there is no reset button. Click the keys and press the default from the table again.
+
+If Duskie shows **Also used by** next to a shortcut, another app or Windows commonly uses those keys too. Ctrl+Space, for example, also opens suggestions in VS Code.
+
 ## Composio and the local model
 
 With Composio on, the local model can read your connected apps in Ask mode, for example "what Jira issues are assigned to me?" or "any unread Slack messages from the client?". When Ask proposes an action that changes data, it asks for approval.
